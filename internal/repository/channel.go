@@ -2,12 +2,21 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/commando-team/smart-path/internal/db"
 	"github.com/commando-team/smart-path/internal/domain"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+const (
+	circuitFailureThreshold = 3
+	circuitCooldown         = 30 * time.Second
 )
 
 type ChannelRepository struct {
@@ -39,6 +48,16 @@ func (r *ChannelRepository) GetActiveChannels(ctx context.Context) ([]*domain.Ch
 
 	result := make([]*domain.Channel, 0, len(rows))
 	for _, row := range rows {
+		if row.CircuitState == domain.CircuitOpen {
+			claimed, claimErr := r.queries.ClaimHalfOpenChannel(ctx, row.ID)
+			if claimErr != nil {
+				if errors.Is(claimErr, pgx.ErrNoRows) {
+					continue
+				}
+				return nil, fmt.Errorf("claim half-open channel: %w", claimErr)
+			}
+			row = claimed
+		}
 		result = append(result, toDomainChannel(row))
 	}
 	return result, nil
@@ -87,10 +106,19 @@ func (r *ChannelRepository) RecordAttempt(ctx context.Context, channelID uuid.UU
 		return fmt.Errorf("get channel for metrics update: %w", err)
 	}
 
+	params := computeNextChannelMetrics(ch, success, latencyMs, time.Now().UTC())
+	return r.queries.UpdateChannelMetrics(ctx, params)
+}
+
+func computeNextChannelMetrics(ch db.Channel, success bool, latencyMs int64, now time.Time) db.UpdateChannelMetricsParams {
 	totalReq := ch.TotalRequests + 1
 	failedReq := ch.FailedRequests
 	consecutiveFail := ch.ConsecutiveFailures
-	isActive := ch.IsActive
+	circuitState := ch.CircuitState
+	if circuitState == "" {
+		circuitState = domain.CircuitClosed
+	}
+	disabledUntil := ch.DisabledUntil
 
 	newLatency := ch.LatencyMs
 	if newLatency <= 0 {
@@ -102,13 +130,19 @@ func (r *ChannelRepository) RecordAttempt(ctx context.Context, channelID uuid.UU
 	var newSuccessPercent int64
 	if success {
 		consecutiveFail = 0
+		circuitState = domain.CircuitClosed
+		disabledUntil = pgtype.Timestamptz{Valid: false}
 		newSuccessPercent = (80*ch.SuccessPercent + 20*100) / 100
 	} else {
 		failedReq++
 		consecutiveFail++
 		newSuccessPercent = (80*ch.SuccessPercent + 20*0) / 100
-		if consecutiveFail >= 5 {
-			isActive = false
+		if circuitState == domain.CircuitHalfOpen || consecutiveFail >= circuitFailureThreshold {
+			circuitState = domain.CircuitOpen
+			disabledUntil = pgtype.Timestamptz{
+				Time:  now.Add(circuitCooldown),
+				Valid: true,
+			}
 		}
 	}
 
@@ -119,18 +153,31 @@ func (r *ChannelRepository) RecordAttempt(ctx context.Context, channelID uuid.UU
 		newSuccessPercent = 100
 	}
 
-	return r.queries.UpdateChannelMetrics(ctx, db.UpdateChannelMetricsParams{
-		ID:                  channelID,
+	return db.UpdateChannelMetricsParams{
+		ID:                  ch.ID,
 		TotalRequests:       totalReq,
 		FailedRequests:      failedReq,
 		ConsecutiveFailures: consecutiveFail,
 		SuccessPercent:      newSuccessPercent,
 		LatencyMs:           newLatency,
-		IsActive:            isActive,
-	})
+		IsActive:            ch.IsActive,
+		CircuitState:        circuitState,
+		DisabledUntil:       disabledUntil,
+	}
 }
 
 func toDomainChannel(c db.Channel) *domain.Channel {
+	var disabledUntil *time.Time
+	if c.DisabledUntil.Valid {
+		t := c.DisabledUntil.Time
+		disabledUntil = &t
+	}
+
+	circuitState := c.CircuitState
+	if circuitState == "" {
+		circuitState = domain.CircuitClosed
+	}
+
 	return &domain.Channel{
 		Id:                  c.ID,
 		Name:                c.Name,
@@ -141,5 +188,7 @@ func toDomainChannel(c db.Channel) *domain.Channel {
 		TotalRequests:       c.TotalRequests,
 		FailedRequests:      c.FailedRequests,
 		ConsecutiveFailures: c.ConsecutiveFailures,
+		CircuitState:        circuitState,
+		DisabledUntil:       disabledUntil,
 	}
 }

@@ -69,6 +69,8 @@ type Channel struct {
 	FailedRequests      int64
 	ConsecutiveFailures int64
 	UpdatedAt           pgtype.Timestamptz
+	CircuitState        string
+	DisabledUntil       pgtype.Timestamptz
 }
 
 type Payment struct {

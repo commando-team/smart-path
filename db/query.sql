@@ -30,7 +30,21 @@ ORDER BY name ASC;
 -- name: ListActiveChannels :many
 SELECT * FROM channels
 WHERE is_active = true
+  AND (
+      circuit_state = 'closed'
+      OR (circuit_state = 'open' AND disabled_until <= NOW())
+  )
 ORDER BY name ASC;
+
+-- name: ClaimHalfOpenChannel :one
+UPDATE channels
+SET circuit_state = 'half_open',
+    updated_at = NOW()
+WHERE id = $1
+  AND is_active = true
+  AND circuit_state = 'open'
+  AND disabled_until <= NOW()
+RETURNING *;
 
 -- name: GetChannelByID :one
 SELECT * FROM channels
@@ -43,7 +57,15 @@ RETURNING *;
 
 -- name: UpdateChannel :one
 UPDATE channels
-SET name = $2, is_active = $3, fee_percent = $4, success_percent = $5, latency_ms = $6, updated_at = NOW()
+SET name = $2,
+    is_active = $3,
+    fee_percent = $4,
+    success_percent = $5,
+    latency_ms = $6,
+    circuit_state = CASE WHEN $3 = true THEN 'closed' ELSE circuit_state END,
+    disabled_until = CASE WHEN $3 = true THEN NULL ELSE disabled_until END,
+    consecutive_failures = CASE WHEN $3 = true THEN 0 ELSE consecutive_failures END,
+    updated_at = NOW()
 WHERE id = $1
 RETURNING *;
 
@@ -55,5 +77,7 @@ SET total_requests = $2,
     success_percent = $5,
     latency_ms = $6,
     is_active = $7,
+    circuit_state = $8,
+    disabled_until = $9,
     updated_at = NOW()
 WHERE id = $1;
