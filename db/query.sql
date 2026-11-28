@@ -81,3 +81,24 @@ SET total_requests = $2,
     disabled_until = $9,
     updated_at = NOW()
 WHERE id = $1;
+
+-- name: CreatePaymentAttempt :one
+INSERT INTO payment_attempts (
+    payment_id,
+    attempt_number,
+    channel_id,
+    channel_name,
+    strategy,
+    selection_reason,
+    candidates_snapshot,
+    status,
+    error_reason,
+    latency_ms
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+RETURNING *;
+
+-- name: ListPaymentAttemptsByPaymentID :many
+SELECT * FROM payment_attempts
+WHERE payment_id = $1
+ORDER BY attempt_number ASC, created_at ASC;

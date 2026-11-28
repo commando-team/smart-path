@@ -135,6 +135,67 @@ func (q *Queries) CreatePayment(ctx context.Context, arg CreatePaymentParams) (P
 	return i, err
 }
 
+const createPaymentAttempt = `-- name: CreatePaymentAttempt :one
+INSERT INTO payment_attempts (
+    payment_id,
+    attempt_number,
+    channel_id,
+    channel_name,
+    strategy,
+    selection_reason,
+    candidates_snapshot,
+    status,
+    error_reason,
+    latency_ms
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+RETURNING id, payment_id, attempt_number, channel_id, channel_name, strategy, selection_reason, candidates_snapshot, status, error_reason, latency_ms, created_at
+`
+
+type CreatePaymentAttemptParams struct {
+	PaymentID          uuid.UUID
+	AttemptNumber      int32
+	ChannelID          uuid.UUID
+	ChannelName        string
+	Strategy           string
+	SelectionReason    string
+	CandidatesSnapshot []byte
+	Status             string
+	ErrorReason        pgtype.Text
+	LatencyMs          int64
+}
+
+func (q *Queries) CreatePaymentAttempt(ctx context.Context, arg CreatePaymentAttemptParams) (PaymentAttempt, error) {
+	row := q.db.QueryRow(ctx, createPaymentAttempt,
+		arg.PaymentID,
+		arg.AttemptNumber,
+		arg.ChannelID,
+		arg.ChannelName,
+		arg.Strategy,
+		arg.SelectionReason,
+		arg.CandidatesSnapshot,
+		arg.Status,
+		arg.ErrorReason,
+		arg.LatencyMs,
+	)
+	var i PaymentAttempt
+	err := row.Scan(
+		&i.ID,
+		&i.PaymentID,
+		&i.AttemptNumber,
+		&i.ChannelID,
+		&i.ChannelName,
+		&i.Strategy,
+		&i.SelectionReason,
+		&i.CandidatesSnapshot,
+		&i.Status,
+		&i.ErrorReason,
+		&i.LatencyMs,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getChannelByID = `-- name: GetChannelByID :one
 SELECT id, name, is_active, fee_percent, success_percent, latency_ms, total_requests, failed_requests, consecutive_failures, updated_at, circuit_state, disabled_until FROM channels
 WHERE id = $1 LIMIT 1
@@ -266,6 +327,45 @@ func (q *Queries) ListChannels(ctx context.Context) ([]Channel, error) {
 			&i.UpdatedAt,
 			&i.CircuitState,
 			&i.DisabledUntil,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPaymentAttemptsByPaymentID = `-- name: ListPaymentAttemptsByPaymentID :many
+SELECT id, payment_id, attempt_number, channel_id, channel_name, strategy, selection_reason, candidates_snapshot, status, error_reason, latency_ms, created_at FROM payment_attempts
+WHERE payment_id = $1
+ORDER BY attempt_number ASC, created_at ASC
+`
+
+func (q *Queries) ListPaymentAttemptsByPaymentID(ctx context.Context, paymentID uuid.UUID) ([]PaymentAttempt, error) {
+	rows, err := q.db.Query(ctx, listPaymentAttemptsByPaymentID, paymentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PaymentAttempt
+	for rows.Next() {
+		var i PaymentAttempt
+		if err := rows.Scan(
+			&i.ID,
+			&i.PaymentID,
+			&i.AttemptNumber,
+			&i.ChannelID,
+			&i.ChannelName,
+			&i.Strategy,
+			&i.SelectionReason,
+			&i.CandidatesSnapshot,
+			&i.Status,
+			&i.ErrorReason,
+			&i.LatencyMs,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}

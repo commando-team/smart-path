@@ -80,3 +80,18 @@ type Payment struct {
 	Status         PaymentStatus
 	IdempotencyKey pgtype.Text
 }
+
+type PaymentAttempt struct {
+	ID                 uuid.UUID
+	PaymentID          uuid.UUID
+	AttemptNumber      int32
+	ChannelID          uuid.UUID
+	ChannelName        string
+	Strategy           string
+	SelectionReason    string
+	CandidatesSnapshot []byte
+	Status             string
+	ErrorReason        pgtype.Text
+	LatencyMs          int64
+	CreatedAt          pgtype.Timestamptz
+}
