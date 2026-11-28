@@ -24,6 +24,7 @@ func TestOrchestrator_ProcessPayment_SuccessOnFirstChannel(t *testing.T) {
 		FeePercent:     0,
 		SuccessPercent: 100,
 		LatencyMs:      0,
+		CircuitState:   domain.CircuitClosed,
 	}
 
 	payment := &db.Payment{
@@ -33,21 +34,27 @@ func TestOrchestrator_ProcessPayment_SuccessOnFirstChannel(t *testing.T) {
 
 	mockPaymentRepo := mocks.NewMockPaymentRepository(t)
 	mockChannelRepo := mocks.NewMockChannelRepository(t)
+	mockAttemptRepo := mocks.NewMockAttemptRepository(t)
 
 	ctx := context.Background()
 	mockChannelRepo.On("GetActiveChannels", ctx).Return([]*domain.Channel{successChannel}, nil).Once()
 	mockPaymentRepo.On("UpdateStatus", ctx, payment.ID, StatusRouting).Return(nil).Once()
 	mockPaymentRepo.On("UpdateStatus", ctx, payment.ID, StatusProcessing).Return(nil).Once()
 	mockChannelRepo.On("RecordAttempt", ctx, channelID, true, mock.AnythingOfType("int64")).Return(nil).Once()
+	mockAttemptRepo.On("CreateAttempt", ctx, mock.MatchedBy(func(a domain.PaymentAttempt) bool {
+		return a.PaymentID == payment.ID &&
+			a.AttemptNumber == 1 &&
+			a.ChannelID == channelID &&
+			a.Status == "success" &&
+			a.SelectionReason != "" &&
+			len(a.CandidatesSnapshot) == 1
+	})).Return(nil).Once()
 	mockPaymentRepo.On("UpdateStatus", ctx, payment.ID, StatusSuccess).Return(nil).Once()
 
-	orch := New(discardLogger, mockPaymentRepo, mockChannelRepo)
+	orch := New(discardLogger, mockPaymentRepo, mockChannelRepo, mockAttemptRepo)
 	err := orch.ProcessPayment(ctx, payment)
 
 	assert.NoError(t, err)
-
-	mockPaymentRepo.AssertExpectations(t)
-	mockChannelRepo.AssertExpectations(t)
 }
 
 func TestOrchestrator_ProcessPayment_NoChannelsLeft(t *testing.T) {
@@ -59,17 +66,15 @@ func TestOrchestrator_ProcessPayment_NoChannelsLeft(t *testing.T) {
 
 	mockPaymentRepo := mocks.NewMockPaymentRepository(t)
 	mockChannelRepo := mocks.NewMockChannelRepository(t)
+	mockAttemptRepo := mocks.NewMockAttemptRepository(t)
 	ctx := context.Background()
 
 	mockChannelRepo.On("GetActiveChannels", ctx).Return([]*domain.Channel{}, nil).Once()
 	mockPaymentRepo.On("UpdateStatus", ctx, payment.ID, StatusRouting).Return(nil).Once()
 	mockPaymentRepo.On("UpdateStatus", ctx, payment.ID, StatusFailure).Return(nil).Once()
 
-	orch := New(discardLogger, mockPaymentRepo, mockChannelRepo)
+	orch := New(discardLogger, mockPaymentRepo, mockChannelRepo, mockAttemptRepo)
 	err := orch.ProcessPayment(ctx, payment)
 
 	assert.NoError(t, err)
-
-	mockPaymentRepo.AssertExpectations(t)
-	mockChannelRepo.AssertExpectations(t)
 }

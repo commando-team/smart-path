@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/commando-team/smart-path/internal/db"
+	"github.com/commando-team/smart-path/internal/domain"
 	"github.com/commando-team/smart-path/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -20,14 +21,16 @@ import (
 
 // Заглушка вместо настоящего сервиса платежей.
 type fakePaymentService struct {
-	paymentID  uuid.UUID
-	payResult  *service.PayResult
-	payment    *db.Payment
-	err        error
-	payCalled  bool
-	getCalled  bool
-	gotID      uuid.UUID
-	gotIdemKey string
+	paymentID      uuid.UUID
+	payResult      *service.PayResult
+	payment        *db.Payment
+	attempts       []domain.PaymentAttempt
+	err            error
+	payCalled      bool
+	getCalled      bool
+	attemptsCalled bool
+	gotID          uuid.UUID
+	gotIdemKey     string
 }
 
 func (f *fakePaymentService) Pay(
@@ -60,6 +63,15 @@ func (f *fakePaymentService) GetPayment(
 	return f.payment, f.err
 }
 
+func (f *fakePaymentService) GetPaymentAttempts(
+	ctx context.Context,
+	paymentID uuid.UUID,
+) ([]domain.PaymentAttempt, error) {
+	f.attemptsCalled = true
+	f.gotID = paymentID
+	return f.attempts, f.err
+}
+
 func newTestRouter(svc *fakePaymentService) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -67,6 +79,7 @@ func newTestRouter(svc *fakePaymentService) *gin.Engine {
 	router := gin.New()
 	router.POST("/payment", h.Pay)
 	router.GET("/payment/:id", h.GetPayment)
+	router.GET("/payment/:id/attempts", h.GetPaymentAttempts)
 	return router
 }
 
@@ -136,6 +149,54 @@ func TestGetPaymentAPI(t *testing.T) {
 			}
 			if tc.wantStatus == http.StatusOK {
 				assert.JSONEq(t, `{"ID":"`+id.String()+`","UserID":"`+payment.UserID.String()+`","Amount":1000,"Status":"pending"}`, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestGetPaymentAttemptsAPI(t *testing.T) {
+	paymentID := uuid.New()
+	channelID := uuid.New()
+	attempts := []domain.PaymentAttempt{
+		{
+			ID:              uuid.New(),
+			PaymentID:       paymentID,
+			AttemptNumber:   1,
+			ChannelID:       channelID,
+			ChannelName:     "T-Bank",
+			Strategy:        "smart",
+			SelectionReason: "selected T-Bank via smart strategy",
+			Status:          "success",
+			LatencyMs:       100,
+		},
+	}
+
+	tests := []struct {
+		name       string
+		path       string
+		service    *fakePaymentService
+		wantStatus int
+		wantCall   bool
+	}{
+		{"success", "/payment/" + paymentID.String() + "/attempts", &fakePaymentService{attempts: attempts}, http.StatusOK, true},
+		{"invalid ID", "/payment/not-a-uuid/attempts", &fakePaymentService{}, http.StatusBadRequest, false},
+		{"not found", "/payment/" + paymentID.String() + "/attempts", &fakePaymentService{err: pgx.ErrNoRows}, http.StatusNotFound, true},
+		{"service error", "/payment/" + paymentID.String() + "/attempts", &fakePaymentService{err: errors.New("db error")}, http.StatusInternalServerError, true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			router := newTestRouter(tc.service)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
+
+			assert.Equal(t, tc.wantStatus, rec.Code)
+			assert.Equal(t, tc.wantCall, tc.service.attemptsCalled)
+			if tc.wantCall {
+				assert.Equal(t, paymentID, tc.service.gotID)
+			}
+			if tc.wantStatus == http.StatusOK {
+				assert.Contains(t, rec.Body.String(), "selected T-Bank via smart strategy")
 			}
 		})
 	}

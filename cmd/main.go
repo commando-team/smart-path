@@ -74,8 +74,9 @@ func main() {
 
 	paymentRepo := repository.NewPaymentRepository(pool)
 	channelRepo := repository.NewChannelRepository(pool)
+	attemptRepo := repository.NewAttemptRepository(pool)
 
-	orch := orchestrator.New(log, paymentRepo, channelRepo)
+	orch := orchestrator.New(log, paymentRepo, channelRepo, attemptRepo)
 
 	consumer := kafka.NewConsumer(kafkaBrokers, kafkaTopic, consumerGroup, log, paymentRepo, orch)
 	defer func() {
@@ -90,7 +91,7 @@ func main() {
 		}
 	}()
 
-	paymentService := service.NewPaymentService(log, paymentRepo, producer)
+	paymentService := service.NewPaymentService(log, paymentRepo, producer, attemptRepo)
 	channelService := service.NewChannelService(log, channelRepo)
 
 	apiHandler := handler.NewApiHandler(log, paymentService)
@@ -101,6 +102,7 @@ func main() {
 
 	r.POST("/payment", apiHandler.Pay)
 	r.GET("/payment/:id", apiHandler.GetPayment)
+	r.GET("/payment/:id/attempts", apiHandler.GetPaymentAttempts)
 
 	r.GET("/channels", channelHandler.ListChannels)
 	r.GET("/channels/:id", channelHandler.GetChannel)

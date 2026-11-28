@@ -126,3 +126,32 @@ func (h *ApiHandler) GetPayment(c *gin.Context) {
 
 	c.JSON(http.StatusOK, resp)
 }
+
+// GetPaymentAttempts godoc
+// @Summary      История попыток и решений маршрутизации платежа
+// @Description  Возвращает попытки проведения платежа, причины выбора каналов и причины отказов
+// @Tags         Payment
+// @Produce      json
+// @Param        id path string true "Идентификатор платежа (UUID)"
+// @Success      200 {array} domain.PaymentAttempt
+// @Router       /payment/{id}/attempts [get]
+func (h *ApiHandler) GetPaymentAttempts(c *gin.Context) {
+	paymentID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.Status(http.StatusBadRequest)
+		return
+	}
+
+	attempts, err := h.payment.GetPaymentAttempts(c.Request.Context(), paymentID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			c.Status(http.StatusNotFound)
+			return
+		}
+		h.log.Error("failed to get payment attempts", logger.Err(err))
+		c.Status(http.StatusInternalServerError)
+		return
+	}
+
+	c.JSON(http.StatusOK, attempts)
+}

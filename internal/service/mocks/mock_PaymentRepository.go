@@ -49,31 +49,35 @@ func (_m *MockPaymentRepository) EXPECT() *MockPaymentRepository_Expecter {
 }
 
 // CreatePayment provides a mock function for the type MockPaymentRepository
-func (_mock *MockPaymentRepository) CreatePayment(ctx context.Context, userID uuid.UUID, amount int64, status string) (uuid.UUID, error) {
-	ret := _mock.Called(ctx, userID, amount, status)
+func (_mock *MockPaymentRepository) CreatePayment(ctx context.Context, userID uuid.UUID, amount int64, status string, idempotencyKey string) (db.Payment, bool, error) {
+	ret := _mock.Called(ctx, userID, amount, status, idempotencyKey)
 
 	if len(ret) == 0 {
 		panic("no return value specified for CreatePayment")
 	}
 
-	var r0 uuid.UUID
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, int64, string) (uuid.UUID, error)); ok {
-		return returnFunc(ctx, userID, amount, status)
+	var r0 db.Payment
+	var r1 bool
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, int64, string, string) (db.Payment, bool, error)); ok {
+		return returnFunc(ctx, userID, amount, status, idempotencyKey)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, int64, string) uuid.UUID); ok {
-		r0 = returnFunc(ctx, userID, amount, status)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, int64, string, string) db.Payment); ok {
+		r0 = returnFunc(ctx, userID, amount, status, idempotencyKey)
 	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(uuid.UUID)
-		}
+		r0 = ret.Get(0).(db.Payment)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, int64, string) error); ok {
-		r1 = returnFunc(ctx, userID, amount, status)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, int64, string, string) bool); ok {
+		r1 = returnFunc(ctx, userID, amount, status, idempotencyKey)
 	} else {
-		r1 = ret.Error(1)
+		r1 = ret.Get(1).(bool)
 	}
-	return r0, r1
+	if returnFunc, ok := ret.Get(2).(func(context.Context, uuid.UUID, int64, string, string) error); ok {
+		r2 = returnFunc(ctx, userID, amount, status, idempotencyKey)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
 }
 
 // MockPaymentRepository_CreatePayment_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CreatePayment'
@@ -86,11 +90,12 @@ type MockPaymentRepository_CreatePayment_Call struct {
 //   - userID uuid.UUID
 //   - amount int64
 //   - status string
-func (_e *MockPaymentRepository_Expecter) CreatePayment(ctx any, userID any, amount any, status any) *MockPaymentRepository_CreatePayment_Call {
-	return &MockPaymentRepository_CreatePayment_Call{Call: _e.mock.On("CreatePayment", ctx, userID, amount, status)}
+//   - idempotencyKey string
+func (_e *MockPaymentRepository_Expecter) CreatePayment(ctx any, userID any, amount any, status any, idempotencyKey any) *MockPaymentRepository_CreatePayment_Call {
+	return &MockPaymentRepository_CreatePayment_Call{Call: _e.mock.On("CreatePayment", ctx, userID, amount, status, idempotencyKey)}
 }
 
-func (_c *MockPaymentRepository_CreatePayment_Call) Run(run func(ctx context.Context, userID uuid.UUID, amount int64, status string)) *MockPaymentRepository_CreatePayment_Call {
+func (_c *MockPaymentRepository_CreatePayment_Call) Run(run func(ctx context.Context, userID uuid.UUID, amount int64, status string, idempotencyKey string)) *MockPaymentRepository_CreatePayment_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -108,22 +113,27 @@ func (_c *MockPaymentRepository_CreatePayment_Call) Run(run func(ctx context.Con
 		if args[3] != nil {
 			arg3 = args[3].(string)
 		}
+		var arg4 string
+		if args[4] != nil {
+			arg4 = args[4].(string)
+		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
 		)
 	})
 	return _c
 }
 
-func (_c *MockPaymentRepository_CreatePayment_Call) Return(uUID uuid.UUID, err error) *MockPaymentRepository_CreatePayment_Call {
-	_c.Call.Return(uUID, err)
+func (_c *MockPaymentRepository_CreatePayment_Call) Return(payment db.Payment, b bool, err error) *MockPaymentRepository_CreatePayment_Call {
+	_c.Call.Return(payment, b, err)
 	return _c
 }
 
-func (_c *MockPaymentRepository_CreatePayment_Call) RunAndReturn(run func(ctx context.Context, userID uuid.UUID, amount int64, status string) (uuid.UUID, error)) *MockPaymentRepository_CreatePayment_Call {
+func (_c *MockPaymentRepository_CreatePayment_Call) RunAndReturn(run func(ctx context.Context, userID uuid.UUID, amount int64, status string, idempotencyKey string) (db.Payment, bool, error)) *MockPaymentRepository_CreatePayment_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -190,6 +200,69 @@ func (_c *MockPaymentRepository_GetPayment_Call) Return(payment db.Payment, err 
 }
 
 func (_c *MockPaymentRepository_GetPayment_Call) RunAndReturn(run func(ctx context.Context, paymentID uuid.UUID) (db.Payment, error)) *MockPaymentRepository_GetPayment_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// UpdateStatus provides a mock function for the type MockPaymentRepository
+func (_mock *MockPaymentRepository) UpdateStatus(ctx context.Context, paymentID uuid.UUID, status string) error {
+	ret := _mock.Called(ctx, paymentID, status)
+
+	if len(ret) == 0 {
+		panic("no return value specified for UpdateStatus")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, string) error); ok {
+		r0 = returnFunc(ctx, paymentID, status)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockPaymentRepository_UpdateStatus_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'UpdateStatus'
+type MockPaymentRepository_UpdateStatus_Call struct {
+	*mock.Call
+}
+
+// UpdateStatus is a helper method to define mock.On call
+//   - ctx context.Context
+//   - paymentID uuid.UUID
+//   - status string
+func (_e *MockPaymentRepository_Expecter) UpdateStatus(ctx any, paymentID any, status any) *MockPaymentRepository_UpdateStatus_Call {
+	return &MockPaymentRepository_UpdateStatus_Call{Call: _e.mock.On("UpdateStatus", ctx, paymentID, status)}
+}
+
+func (_c *MockPaymentRepository_UpdateStatus_Call) Run(run func(ctx context.Context, paymentID uuid.UUID, status string)) *MockPaymentRepository_UpdateStatus_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 uuid.UUID
+		if args[1] != nil {
+			arg1 = args[1].(uuid.UUID)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockPaymentRepository_UpdateStatus_Call) Return(err error) *MockPaymentRepository_UpdateStatus_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockPaymentRepository_UpdateStatus_Call) RunAndReturn(run func(ctx context.Context, paymentID uuid.UUID, status string) error) *MockPaymentRepository_UpdateStatus_Call {
 	_c.Call.Return(run)
 	return _c
 }

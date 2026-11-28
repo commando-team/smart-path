@@ -32,17 +32,28 @@ type ChannelRepository interface {
 	RecordAttempt(ctx context.Context, channelID uuid.UUID, success bool, latencyMs int64) error
 }
 
+type AttemptRepository interface {
+	CreateAttempt(ctx context.Context, attempt domain.PaymentAttempt) error
+}
+
 type Orchestrator struct {
 	log         *slog.Logger
 	paymentRepo PaymentRepository
 	channelRepo ChannelRepository
+	attemptRepo AttemptRepository
 }
 
-func New(log *slog.Logger, paymentRepo PaymentRepository, channelRepo ChannelRepository) *Orchestrator {
+func New(
+	log *slog.Logger,
+	paymentRepo PaymentRepository,
+	channelRepo ChannelRepository,
+	attemptRepo AttemptRepository,
+) *Orchestrator {
 	return &Orchestrator{
 		log:         log,
 		paymentRepo: paymentRepo,
 		channelRepo: channelRepo,
+		attemptRepo: attemptRepo,
 	}
 }
 
@@ -56,20 +67,33 @@ func (o *Orchestrator) ProcessPayment(ctx context.Context, payment *db.Payment) 
 	}
 
 	triedChannels := make(map[string]bool)
+	var attemptNum int32
 
 	for {
 		if err := o.paymentRepo.UpdateStatus(ctx, payment.ID, StatusRouting); err != nil {
 			return fmt.Errorf("failed to update status to ROUTING: %w", err)
 		}
 
-		selectedChannel := o.selectBestUntriedChannel(channels, triedChannels)
+		decision := router.SelectChannel(channels, router.StrategySmart, triedChannels)
+		selectedChannel := decision.Selected
 
 		if selectedChannel == nil {
-			o.log.Warn("no available channels left for payment", slog.String("payment_id", payment.ID.String()))
+			o.log.Warn("no available channels left for payment",
+				slog.String("payment_id", payment.ID.String()),
+				slog.String("reason", decision.Reason),
+			)
 			return o.paymentRepo.UpdateStatus(ctx, payment.ID, StatusFailure)
 		}
 
+		attemptNum++
 		triedChannels[selectedChannel.Id.String()] = true
+
+		o.log.Info("routing decision",
+			slog.String("payment_id", payment.ID.String()),
+			slog.Int("attempt", int(attemptNum)),
+			slog.String("channel", selectedChannel.Name),
+			slog.String("reason", decision.Reason),
+		)
 
 		if err := o.paymentRepo.UpdateStatus(ctx, payment.ID, StatusProcessing); err != nil {
 			return err
@@ -78,22 +102,25 @@ func (o *Orchestrator) ProcessPayment(ctx context.Context, payment *db.Payment) 
 		start := time.Now()
 		result, simErr := channel.SimulatePayment(ctx, selectedChannel, payment)
 		latency := time.Since(start)
+		latencyMs := latency.Milliseconds()
 
 		logWithParams := o.log.With(
 			slog.String("payment_id", payment.ID.String()),
 			slog.String("channel", selectedChannel.Name),
-			slog.Int64("latency_ms", latency.Milliseconds()),
+			slog.Int64("latency_ms", latencyMs),
 		)
 
 		switch result {
 		case channel.Success:
 			logWithParams.Info("payment successful")
-			_ = o.channelRepo.RecordAttempt(ctx, selectedChannel.Id, true, latency.Milliseconds())
+			_ = o.channelRepo.RecordAttempt(ctx, selectedChannel.Id, true, latencyMs)
+			o.saveAttempt(ctx, logWithParams, payment.ID, attemptNum, selectedChannel, decision, "success", "", latencyMs)
 			return o.paymentRepo.UpdateStatus(ctx, payment.ID, StatusSuccess)
 
 		case channel.InsufficientFunds:
 			logWithParams.Warn("insufficient funds, failing payment", logger.Err(simErr))
-			_ = o.channelRepo.RecordAttempt(ctx, selectedChannel.Id, true, latency.Milliseconds())
+			_ = o.channelRepo.RecordAttempt(ctx, selectedChannel.Id, true, latencyMs)
+			o.saveAttempt(ctx, logWithParams, payment.ID, attemptNum, selectedChannel, decision, "insufficient_funds", errReason(simErr), latencyMs)
 			return o.paymentRepo.UpdateStatus(ctx, payment.ID, StatusFailure)
 
 		case channel.Timeout:
@@ -102,25 +129,62 @@ func (o *Orchestrator) ProcessPayment(ctx context.Context, payment *db.Payment) 
 
 			checkResult, _ := channel.SimulateCheckStatus(ctx, selectedChannel, payment)
 			if checkResult == channel.Success {
-				_ = o.channelRepo.RecordAttempt(ctx, selectedChannel.Id, true, latency.Milliseconds())
+				_ = o.channelRepo.RecordAttempt(ctx, selectedChannel.Id, true, latencyMs)
+				o.saveAttempt(ctx, logWithParams, payment.ID, attemptNum, selectedChannel, decision, "success", "gateway timeout resolved as success", latencyMs)
 				return o.paymentRepo.UpdateStatus(ctx, payment.ID, StatusSuccess)
 			}
 
-			_ = o.channelRepo.RecordAttempt(ctx, selectedChannel.Id, false, latency.Milliseconds())
+			_ = o.channelRepo.RecordAttempt(ctx, selectedChannel.Id, false, latencyMs)
+			o.saveAttempt(ctx, logWithParams, payment.ID, attemptNum, selectedChannel, decision, "timeout", errReason(simErr), latencyMs)
 
 		case channel.TechnicalError:
 			logWithParams.Warn("technical failure, retrying with next channel", logger.Err(simErr))
-			_ = o.channelRepo.RecordAttempt(ctx, selectedChannel.Id, false, latency.Milliseconds())
+			_ = o.channelRepo.RecordAttempt(ctx, selectedChannel.Id, false, latencyMs)
+			o.saveAttempt(ctx, logWithParams, payment.ID, attemptNum, selectedChannel, decision, "technical_error", errReason(simErr), latencyMs)
+
+		case channel.Failure:
+			logWithParams.Warn("channel failure, retrying with next channel")
+			_ = o.channelRepo.RecordAttempt(ctx, selectedChannel.Id, false, latencyMs)
+			o.saveAttempt(ctx, logWithParams, payment.ID, attemptNum, selectedChannel, decision, "failure", errReason(simErr), latencyMs)
 		}
 	}
 }
 
-func (o *Orchestrator) selectBestUntriedChannel(channels []*domain.Channel, tried map[string]bool) *domain.Channel {
-	var candidates []*domain.Channel
-	for _, ch := range channels {
-		if !tried[ch.Id.String()] {
-			candidates = append(candidates, ch)
-		}
+func (o *Orchestrator) saveAttempt(
+	ctx context.Context,
+	log *slog.Logger,
+	paymentID uuid.UUID,
+	attemptNum int32,
+	ch *domain.Channel,
+	decision router.RoutingDecision,
+	status string,
+	reason string,
+	latencyMs int64,
+) {
+	if o.attemptRepo == nil {
+		return
 	}
-	return router.GetBestChannel(candidates)
+
+	err := o.attemptRepo.CreateAttempt(ctx, domain.PaymentAttempt{
+		PaymentID:          paymentID,
+		AttemptNumber:      attemptNum,
+		ChannelID:          ch.Id,
+		ChannelName:        ch.Name,
+		Strategy:           string(decision.Strategy),
+		SelectionReason:    decision.Reason,
+		CandidatesSnapshot: decision.Candidates,
+		Status:             status,
+		ErrorReason:        reason,
+		LatencyMs:          latencyMs,
+	})
+	if err != nil {
+		log.Error("failed to persist payment attempt", logger.Err(err))
+	}
+}
+
+func errReason(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
 }

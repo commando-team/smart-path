@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/commando-team/smart-path/internal/db"
+	"github.com/commando-team/smart-path/internal/domain"
 	"github.com/commando-team/smart-path/internal/kafka"
 	"github.com/commando-team/smart-path/internal/logger"
 	"github.com/commando-team/smart-path/internal/orchestrator"
@@ -32,17 +33,28 @@ type PaymentProducer interface {
 	SendPayment(ctx context.Context, msg kafka.PaymentMessage) error
 }
 
+type AttemptReader interface {
+	ListAttemptsByPaymentID(ctx context.Context, paymentID uuid.UUID) ([]domain.PaymentAttempt, error)
+}
+
 type PaymentService struct {
 	log      *slog.Logger
 	repo     PaymentRepository
 	producer PaymentProducer
+	attempts AttemptReader
 }
 
-func NewPaymentService(log *slog.Logger, repo PaymentRepository, producer PaymentProducer) *PaymentService {
+func NewPaymentService(
+	log *slog.Logger,
+	repo PaymentRepository,
+	producer PaymentProducer,
+	attempts AttemptReader,
+) *PaymentService {
 	return &PaymentService{
 		log:      log,
 		repo:     repo,
 		producer: producer,
+		attempts: attempts,
 	}
 }
 
@@ -111,4 +123,19 @@ func (s *PaymentService) GetPayment(ctx context.Context, paymentID uuid.UUID) (*
 	}
 
 	return &payment, nil
+}
+
+func (s *PaymentService) GetPaymentAttempts(ctx context.Context, paymentID uuid.UUID) ([]domain.PaymentAttempt, error) {
+	if _, err := s.repo.GetPayment(ctx, paymentID); err != nil {
+		s.log.Error("failed to find payment for attempts", logger.Err(err))
+		return nil, err
+	}
+
+	attempts, err := s.attempts.ListAttemptsByPaymentID(ctx, paymentID)
+	if err != nil {
+		s.log.Error("failed to list payment attempts", logger.Err(err))
+		return nil, fmt.Errorf("list payment attempts: %w", err)
+	}
+
+	return attempts, nil
 }
