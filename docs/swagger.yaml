@@ -1,16 +1,4 @@
 definitions:
-  db.Payment:
-    properties:
-      amount:
-        format: int64
-        type: integer
-      id:
-        type: string
-      status:
-        $ref: '#/definitions/db.PaymentStatus'
-      userID:
-        type: string
-    type: object
   db.PaymentStatus:
     enum:
     - pending
@@ -27,10 +15,35 @@ definitions:
     - PaymentStatusRouting
     - PaymentStatusProcessing
     - PaymentStatusIndeterminate
+  domain.CandidateEvaluation:
+    properties:
+      channelId:
+        type: string
+      channelName:
+        type: string
+      circuitState:
+        type: string
+      eligible:
+        type: boolean
+      feePercent:
+        type: integer
+      latencyMs:
+        type: integer
+      reason:
+        type: string
+      score:
+        type: integer
+      successPercent:
+        type: integer
+    type: object
   domain.Channel:
     properties:
+      circuitState:
+        type: string
       consecutiveFailures:
         type: integer
+      disabledUntil:
+        type: string
       failedRequests:
         type: integer
       feePercent:
@@ -47,6 +60,35 @@ definitions:
         type: integer
       totalRequests:
         type: integer
+    type: object
+  domain.PaymentAttempt:
+    properties:
+      attemptNumber:
+        type: integer
+      candidatesSnapshot:
+        items:
+          $ref: '#/definitions/domain.CandidateEvaluation'
+        type: array
+      channelId:
+        type: string
+      channelName:
+        type: string
+      createdAt:
+        type: string
+      errorReason:
+        type: string
+      id:
+        type: string
+      latencyMs:
+        type: integer
+      paymentId:
+        type: string
+      selectionReason:
+        type: string
+      status:
+        type: string
+      strategy:
+        type: string
     type: object
   handler.CreateChannelRequest:
     properties:
@@ -68,17 +110,41 @@ definitions:
     - isActive
     - name
     type: object
+  handler.PaymentDetailsResponse:
+    properties:
+      Amount:
+        type: integer
+      ID:
+        type: string
+      Status:
+        $ref: '#/definitions/db.PaymentStatus'
+      UserID:
+        type: string
+      idempotencyKey:
+        type: string
+    type: object
   handler.PaymentRequest:
     properties:
       amount:
         example: 1000
         type: integer
+      idempotencyKey:
+        example: pay-req-001
+        maxLength: 255
+        type: string
       userId:
         example: 123e4567-e89b-12d3-a456-426614174000
         type: string
     required:
     - amount
     - userId
+    type: object
+  handler.PaymentResponse:
+    properties:
+      paymentId:
+        type: string
+      status:
+        type: string
     type: object
   handler.UpdateChannelRequest:
     properties:
@@ -188,8 +254,13 @@ paths:
     post:
       consumes:
       - application/json
-      description: Регистрирует платёж и отправляет его на обработку
+      description: Регистрирует платёж и отправляет его на обработку (поддерживает
+        Idempotency-Key)
       parameters:
+      - description: Ключ идемпотентности запроса
+        in: header
+        name: Idempotency-Key
+        type: string
       - description: Данные платежа
         in: body
         name: request
@@ -198,7 +269,15 @@ paths:
           $ref: '#/definitions/handler.PaymentRequest'
       produces:
       - application/json
-      responses: {}
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.PaymentResponse'
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/handler.PaymentResponse'
       summary: Совершить платёж
       tags:
       - Payment
@@ -216,8 +295,30 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/db.Payment'
+            $ref: '#/definitions/handler.PaymentDetailsResponse'
       summary: Получить данные о платёже
+      tags:
+      - Payment
+  /payment/{id}/attempts:
+    get:
+      description: Возвращает попытки проведения платежа, причины выбора каналов и
+        причины отказов
+      parameters:
+      - description: Идентификатор платежа (UUID)
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/domain.PaymentAttempt'
+            type: array
+      summary: История попыток и решений маршрутизации платежа
       tags:
       - Payment
 swagger: "2.0"

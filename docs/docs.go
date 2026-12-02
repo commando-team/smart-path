@@ -140,7 +140,7 @@ const docTemplate = `{
         },
         "/payment": {
             "post": {
-                "description": "Регистрирует платёж и отправляет его на обработку",
+                "description": "Регистрирует платёж и отправляет его на обработку (поддерживает Idempotency-Key)",
                 "consumes": [
                     "application/json"
                 ],
@@ -153,6 +153,12 @@ const docTemplate = `{
                 "summary": "Совершить платёж",
                 "parameters": [
                     {
+                        "type": "string",
+                        "description": "Ключ идемпотентности запроса",
+                        "name": "Idempotency-Key",
+                        "in": "header"
+                    },
+                    {
                         "description": "Данные платежа",
                         "name": "request",
                         "in": "body",
@@ -162,7 +168,20 @@ const docTemplate = `{
                         }
                     }
                 ],
-                "responses": {}
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.PaymentResponse"
+                        }
+                    },
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/handler.PaymentResponse"
+                        }
+                    }
+                }
             }
         },
         "/payment/{id}": {
@@ -187,7 +206,39 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/db.Payment"
+                            "$ref": "#/definitions/handler.PaymentDetailsResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/payment/{id}/attempts": {
+            "get": {
+                "description": "Возвращает попытки проведения платежа, причины выбора каналов и причины отказов",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Payment"
+                ],
+                "summary": "История попыток и решений маршрутизации платежа",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Идентификатор платежа (UUID)",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/domain.PaymentAttempt"
+                            }
                         }
                     }
                 }
@@ -195,24 +246,6 @@ const docTemplate = `{
         }
     },
     "definitions": {
-        "db.Payment": {
-            "type": "object",
-            "properties": {
-                "amount": {
-                    "type": "integer",
-                    "format": "int64"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "status": {
-                    "$ref": "#/definitions/db.PaymentStatus"
-                },
-                "userID": {
-                    "type": "string"
-                }
-            }
-        },
         "db.PaymentStatus": {
             "type": "string",
             "enum": [
@@ -232,11 +265,49 @@ const docTemplate = `{
                 "PaymentStatusIndeterminate"
             ]
         },
+        "domain.CandidateEvaluation": {
+            "type": "object",
+            "properties": {
+                "channelId": {
+                    "type": "string"
+                },
+                "channelName": {
+                    "type": "string"
+                },
+                "circuitState": {
+                    "type": "string"
+                },
+                "eligible": {
+                    "type": "boolean"
+                },
+                "feePercent": {
+                    "type": "integer"
+                },
+                "latencyMs": {
+                    "type": "integer"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "score": {
+                    "type": "integer"
+                },
+                "successPercent": {
+                    "type": "integer"
+                }
+            }
+        },
         "domain.Channel": {
             "type": "object",
             "properties": {
+                "circuitState": {
+                    "type": "string"
+                },
                 "consecutiveFailures": {
                     "type": "integer"
+                },
+                "disabledUntil": {
+                    "type": "string"
                 },
                 "failedRequests": {
                     "type": "integer"
@@ -261,6 +332,50 @@ const docTemplate = `{
                 },
                 "totalRequests": {
                     "type": "integer"
+                }
+            }
+        },
+        "domain.PaymentAttempt": {
+            "type": "object",
+            "properties": {
+                "attemptNumber": {
+                    "type": "integer"
+                },
+                "candidatesSnapshot": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/domain.CandidateEvaluation"
+                    }
+                },
+                "channelId": {
+                    "type": "string"
+                },
+                "channelName": {
+                    "type": "string"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "errorReason": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "latencyMs": {
+                    "type": "integer"
+                },
+                "paymentId": {
+                    "type": "string"
+                },
+                "selectionReason": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "strategy": {
+                    "type": "string"
                 }
             }
         },
@@ -292,6 +407,26 @@ const docTemplate = `{
                 }
             }
         },
+        "handler.PaymentDetailsResponse": {
+            "type": "object",
+            "properties": {
+                "Amount": {
+                    "type": "integer"
+                },
+                "ID": {
+                    "type": "string"
+                },
+                "Status": {
+                    "$ref": "#/definitions/db.PaymentStatus"
+                },
+                "UserID": {
+                    "type": "string"
+                },
+                "idempotencyKey": {
+                    "type": "string"
+                }
+            }
+        },
         "handler.PaymentRequest": {
             "type": "object",
             "required": [
@@ -303,9 +438,25 @@ const docTemplate = `{
                     "type": "integer",
                     "example": 1000
                 },
+                "idempotencyKey": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "example": "pay-req-001"
+                },
                 "userId": {
                     "type": "string",
                     "example": "123e4567-e89b-12d3-a456-426614174000"
+                }
+            }
+        },
+        "handler.PaymentResponse": {
+            "type": "object",
+            "properties": {
+                "paymentId": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
                 }
             }
         },
