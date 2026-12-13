@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/commando-team/smart-path/internal/channel"
 	"github.com/commando-team/smart-path/internal/db"
 	"github.com/commando-team/smart-path/internal/domain"
 	"github.com/commando-team/smart-path/internal/logger"
@@ -52,7 +53,7 @@ func TestOrchestrator_ProcessPayment_SuccessOnFirstChannel(t *testing.T) {
 	})).Return(nil).Once()
 	mockPaymentRepo.On("UpdateStatus", ctx, payment.ID, StatusSuccess).Return(nil).Once()
 
-	orch := New(discardLogger, mockPaymentRepo, mockChannelRepo, mockAttemptRepo)
+	orch := New(discardLogger, mockPaymentRepo, mockChannelRepo, mockAttemptRepo, channel.NewDeterministicSimulator(1))
 	err := orch.ProcessPayment(ctx, payment)
 
 	assert.NoError(t, err)
@@ -83,7 +84,7 @@ func TestOrchestrator_ProcessPayment_NoChannelsLeft(t *testing.T) {
 	})).Return(nil).Once()
 	mockPaymentRepo.On("UpdateStatus", ctx, payment.ID, StatusFailure).Return(nil).Once()
 
-	orch := New(discardLogger, mockPaymentRepo, mockChannelRepo, mockAttemptRepo)
+	orch := New(discardLogger, mockPaymentRepo, mockChannelRepo, mockAttemptRepo, channel.NewDeterministicSimulator(1))
 	err := orch.ProcessPayment(ctx, payment)
 
 	assert.NoError(t, err)

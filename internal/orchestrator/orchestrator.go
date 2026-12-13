@@ -36,11 +36,17 @@ type AttemptRepository interface {
 	CreateAttempt(ctx context.Context, attempt domain.PaymentAttempt) error
 }
 
+type ChannelGateway interface {
+	Process(ctx context.Context, ch *domain.Channel, payment *db.Payment) (channel.ChannelResult, error)
+	CheckStatus(ctx context.Context, ch *domain.Channel, payment *db.Payment) (channel.ChannelResult, error)
+}
+
 type Orchestrator struct {
 	log         *slog.Logger
 	paymentRepo PaymentRepository
 	channelRepo ChannelRepository
 	attemptRepo AttemptRepository
+	gateway     ChannelGateway
 }
 
 func New(
@@ -48,12 +54,18 @@ func New(
 	paymentRepo PaymentRepository,
 	channelRepo ChannelRepository,
 	attemptRepo AttemptRepository,
+	gateway ChannelGateway,
 ) *Orchestrator {
+	if gateway == nil {
+		gateway = channel.NewSimulator()
+	}
+
 	return &Orchestrator{
 		log:         log,
 		paymentRepo: paymentRepo,
 		channelRepo: channelRepo,
 		attemptRepo: attemptRepo,
+		gateway:     gateway,
 	}
 }
 
@@ -102,7 +114,7 @@ func (o *Orchestrator) ProcessPayment(ctx context.Context, payment *db.Payment) 
 		}
 
 		start := time.Now()
-		result, simErr := channel.SimulatePayment(ctx, selectedChannel, payment)
+		result, simErr := o.gateway.Process(ctx, selectedChannel, payment)
 		latency := time.Since(start)
 		latencyMs := latency.Milliseconds()
 
@@ -131,7 +143,7 @@ func (o *Orchestrator) ProcessPayment(ctx context.Context, payment *db.Payment) 
 				return fmt.Errorf("failed to update status to INDETERMINATE: %w", err)
 			}
 
-			checkResult, _ := channel.SimulateCheckStatus(ctx, selectedChannel, payment)
+			checkResult, _ := o.gateway.CheckStatus(ctx, selectedChannel, payment)
 			if checkResult == channel.Success {
 				o.recordChannelAttempt(ctx, logWithParams, selectedChannel.Id, true, latencyMs)
 				o.saveAttempt(ctx, logWithParams, payment.ID, attemptNum, selectedChannel, decision, "success", "gateway timeout resolved as success", latencyMs)

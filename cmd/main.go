@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/commando-team/smart-path/internal/channel"
 	"github.com/commando-team/smart-path/internal/config"
 	"github.com/commando-team/smart-path/internal/http/handler"
 	"github.com/commando-team/smart-path/internal/kafka"
@@ -76,7 +77,7 @@ func main() {
 	channelRepo := repository.NewChannelRepository(pool)
 	attemptRepo := repository.NewAttemptRepository(pool)
 
-	orch := orchestrator.New(log, paymentRepo, channelRepo, attemptRepo)
+	orch := orchestrator.New(log, paymentRepo, channelRepo, attemptRepo, channel.NewSimulator())
 
 	consumer := kafka.NewConsumer(kafkaBrokers, kafkaTopic, consumerGroup, log, paymentRepo, orch)
 	defer func() {
