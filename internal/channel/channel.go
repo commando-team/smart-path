@@ -56,7 +56,11 @@ func SimulatePayment(ctx context.Context, channel *domain.Channel, payment *db.P
 }
 
 func SimulateCheckStatus(ctx context.Context, channel *domain.Channel, payment *db.Payment) (ChannelResult, error) {
-	time.Sleep(50 * time.Millisecond)
+	select {
+	case <-time.After(50 * time.Millisecond):
+	case <-ctx.Done():
+		return Failure, ctx.Err()
+	}
 
 	if rand.Intn(2) == 0 {
 		return Success, nil

@@ -1,9 +1,6 @@
 package router
 
 import (
-	"cmp"
-	"slices"
-
 	"github.com/commando-team/smart-path/internal/domain"
 	"github.com/google/uuid"
 )
@@ -45,36 +42,7 @@ func GetBestChannel(channels []*domain.Channel) *domain.Channel {
 }
 
 func GetBestChannelByStrategy(channels []*domain.Channel, strategy RoutingStrategy) *domain.Channel {
-	var activeChannels []*domain.Channel
-
-	for _, channel := range channels {
-		if channel.IsActive {
-			activeChannels = append(activeChannels, channel)
-		}
-	}
-
-	if len(activeChannels) == 0 {
-		return nil
-	}
-
-	switch strategy {
-	case StrategyCheap:
-		slices.SortFunc(activeChannels, func(a, b *domain.Channel) int {
-			if n := cmp.Compare(a.FeePercent, b.FeePercent); n != 0 {
-				return n
-			}
-			if n := cmp.Compare(a.LatencyMs, b.LatencyMs); n != 0 {
-				return n
-			}
-			return cmp.Compare(100-a.SuccessPercent, 100-b.SuccessPercent)
-		})
-	default:
-		slices.SortFunc(activeChannels, func(a, b *domain.Channel) int {
-			return cmp.Compare(calculateScore(a), calculateScore(b))
-		})
-	}
-
-	return activeChannels[0]
+	return SelectChannel(channels, strategy, nil).Selected
 }
 
 func calculateScore(channel *domain.Channel) int64 {
