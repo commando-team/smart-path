@@ -110,7 +110,7 @@ func (c *Consumer) process(ctx context.Context, msg kafka.Message) error {
 	payment, err := c.repo.ClaimPaymentForRouting(ctx, task.PaymentID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			c.log.Info("payment already claimed or processed, skipping",
+			c.log.Info("payment already processing or finished, skipping",
 				slog.String("payment_id", task.PaymentID.String()),
 			)
 			return nil
