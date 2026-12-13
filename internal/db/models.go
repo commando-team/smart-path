@@ -85,8 +85,8 @@ type PaymentAttempt struct {
 	ID                 uuid.UUID
 	PaymentID          uuid.UUID
 	AttemptNumber      int32
-	ChannelID          uuid.UUID
-	ChannelName        string
+	ChannelID          pgtype.UUID
+	ChannelName        pgtype.Text
 	Strategy           string
 	SelectionReason    string
 	CandidatesSnapshot []byte

@@ -28,6 +28,16 @@ func (r *AttemptRepository) CreateAttempt(ctx context.Context, attempt domain.Pa
 		return fmt.Errorf("marshal candidates snapshot: %w", err)
 	}
 
+	var channelID pgtype.UUID
+	if attempt.ChannelID != nil {
+		channelID = pgtype.UUID{Bytes: *attempt.ChannelID, Valid: true}
+	}
+
+	var channelName pgtype.Text
+	if attempt.ChannelName != "" {
+		channelName = pgtype.Text{String: attempt.ChannelName, Valid: true}
+	}
+
 	var errReason pgtype.Text
 	if attempt.ErrorReason != "" {
 		errReason = pgtype.Text{String: attempt.ErrorReason, Valid: true}
@@ -36,8 +46,8 @@ func (r *AttemptRepository) CreateAttempt(ctx context.Context, attempt domain.Pa
 	_, err = r.queries.CreatePaymentAttempt(ctx, db.CreatePaymentAttemptParams{
 		PaymentID:          attempt.PaymentID,
 		AttemptNumber:      attempt.AttemptNumber,
-		ChannelID:          attempt.ChannelID,
-		ChannelName:        attempt.ChannelName,
+		ChannelID:          channelID,
+		ChannelName:        channelName,
 		Strategy:           attempt.Strategy,
 		SelectionReason:    attempt.SelectionReason,
 		CandidatesSnapshot: snapshot,
@@ -67,12 +77,18 @@ func (r *AttemptRepository) ListAttemptsByPaymentID(ctx context.Context, payment
 			}
 		}
 
+		var channelID *uuid.UUID
+		if row.ChannelID.Valid {
+			id := uuid.UUID(row.ChannelID.Bytes)
+			channelID = &id
+		}
+
 		attempts = append(attempts, domain.PaymentAttempt{
 			ID:                 row.ID,
 			PaymentID:          row.PaymentID,
 			AttemptNumber:      row.AttemptNumber,
-			ChannelID:          row.ChannelID,
-			ChannelName:        row.ChannelName,
+			ChannelID:          channelID,
+			ChannelName:        row.ChannelName.String,
 			Strategy:           row.Strategy,
 			SelectionReason:    row.SelectionReason,
 			CandidatesSnapshot: candidates,

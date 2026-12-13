@@ -162,7 +162,7 @@ func TestGetPaymentAttemptsAPI(t *testing.T) {
 			ID:              uuid.New(),
 			PaymentID:       paymentID,
 			AttemptNumber:   1,
-			ChannelID:       channelID,
+			ChannelID:       &channelID,
 			ChannelName:     "T-Bank",
 			Strategy:        "smart",
 			SelectionReason: "selected T-Bank via smart strategy",

@@ -22,8 +22,8 @@ type PaymentAttempt struct {
 	ID                 uuid.UUID             `json:"id"`
 	PaymentID          uuid.UUID             `json:"paymentId"`
 	AttemptNumber      int32                 `json:"attemptNumber"`
-	ChannelID          uuid.UUID             `json:"channelId"`
-	ChannelName        string                `json:"channelName"`
+	ChannelID          *uuid.UUID            `json:"channelId,omitempty"`
+	ChannelName        string                `json:"channelName,omitempty"`
 	Strategy           string                `json:"strategy"`
 	SelectionReason    string                `json:"selectionReason"`
 	CandidatesSnapshot []CandidateEvaluation `json:"candidatesSnapshot"`

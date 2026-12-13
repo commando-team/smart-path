@@ -44,7 +44,8 @@ func TestOrchestrator_ProcessPayment_SuccessOnFirstChannel(t *testing.T) {
 	mockAttemptRepo.On("CreateAttempt", ctx, mock.MatchedBy(func(a domain.PaymentAttempt) bool {
 		return a.PaymentID == payment.ID &&
 			a.AttemptNumber == 1 &&
-			a.ChannelID == channelID &&
+			a.ChannelID != nil &&
+			*a.ChannelID == channelID &&
 			a.Status == "success" &&
 			a.SelectionReason != "" &&
 			len(a.CandidatesSnapshot) == 1
@@ -71,6 +72,15 @@ func TestOrchestrator_ProcessPayment_NoChannelsLeft(t *testing.T) {
 
 	mockChannelRepo.On("GetActiveChannels", ctx).Return([]*domain.Channel{}, nil).Once()
 	mockPaymentRepo.On("UpdateStatus", ctx, payment.ID, StatusRouting).Return(nil).Once()
+	mockAttemptRepo.On("CreateAttempt", ctx, mock.MatchedBy(func(a domain.PaymentAttempt) bool {
+		return a.PaymentID == payment.ID &&
+			a.AttemptNumber == 1 &&
+			a.ChannelID == nil &&
+			a.ChannelName == "" &&
+			a.Status == StatusFailure &&
+			a.SelectionReason == "no eligible channels available" &&
+			a.ErrorReason == "no eligible channels available"
+	})).Return(nil).Once()
 	mockPaymentRepo.On("UpdateStatus", ctx, payment.ID, StatusFailure).Return(nil).Once()
 
 	orch := New(discardLogger, mockPaymentRepo, mockChannelRepo, mockAttemptRepo)

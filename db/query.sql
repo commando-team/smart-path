@@ -15,20 +15,20 @@ WHERE idempotency_key = $1 LIMIT 1;
 -- name: ClaimPaymentForRouting :one
 UPDATE payments
 SET status = 'routing'
-WHERE id = $1 AND status = 'pending'
+WHERE id = $1 AND status IN ('pending', 'routing')
 RETURNING *;
 
 -- name: UpdatePaymentStatus :one
 UPDATE payments
-SET status = $2::payment_status
-WHERE id = $1
+SET status = sqlc.arg(status)::payment_status
+WHERE id = sqlc.arg(id)
   AND status NOT IN ('success', 'failure')
   AND (
-      ($2::payment_status = 'routing' AND status IN ('pending', 'routing', 'processing', 'indeterminate'))
-      OR ($2::payment_status = 'processing' AND status = 'routing')
-      OR ($2::payment_status = 'indeterminate' AND status = 'processing')
-      OR ($2::payment_status = 'success' AND status IN ('processing', 'indeterminate'))
-      OR ($2::payment_status = 'failure' AND status IN ('pending', 'routing', 'processing', 'indeterminate'))
+      (sqlc.arg(status)::payment_status = 'routing' AND status IN ('pending', 'routing', 'processing', 'indeterminate'))
+      OR (sqlc.arg(status)::payment_status = 'processing' AND status = 'routing')
+      OR (sqlc.arg(status)::payment_status = 'indeterminate' AND status = 'processing')
+      OR (sqlc.arg(status)::payment_status = 'success' AND status IN ('processing', 'indeterminate'))
+      OR (sqlc.arg(status)::payment_status = 'failure' AND status IN ('pending', 'routing', 'processing', 'indeterminate'))
   )
 RETURNING *;
 

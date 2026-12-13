@@ -78,10 +78,12 @@ func (o *Orchestrator) ProcessPayment(ctx context.Context, payment *db.Payment) 
 		selectedChannel := decision.Selected
 
 		if selectedChannel == nil {
+			attemptNum++
 			o.log.Warn("no available channels left for payment",
 				slog.String("payment_id", payment.ID.String()),
 				slog.String("reason", decision.Reason),
 			)
+			o.saveAttempt(ctx, o.log, payment.ID, attemptNum, nil, decision, StatusFailure, decision.Reason, 0)
 			return o.paymentRepo.UpdateStatus(ctx, payment.ID, StatusFailure)
 		}
 
@@ -179,11 +181,19 @@ func (o *Orchestrator) saveAttempt(
 		return
 	}
 
+	var channelID *uuid.UUID
+	var channelName string
+	if ch != nil {
+		id := ch.Id
+		channelID = &id
+		channelName = ch.Name
+	}
+
 	err := o.attemptRepo.CreateAttempt(ctx, domain.PaymentAttempt{
 		PaymentID:          paymentID,
 		AttemptNumber:      attemptNum,
-		ChannelID:          ch.Id,
-		ChannelName:        ch.Name,
+		ChannelID:          channelID,
+		ChannelName:        channelName,
 		Strategy:           string(decision.Strategy),
 		SelectionReason:    decision.Reason,
 		CandidatesSnapshot: decision.Candidates,

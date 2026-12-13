@@ -46,7 +46,7 @@ func (q *Queries) ClaimHalfOpenChannel(ctx context.Context, id uuid.UUID) (Chann
 const claimPaymentForRouting = `-- name: ClaimPaymentForRouting :one
 UPDATE payments
 SET status = 'routing'
-WHERE id = $1 AND status = 'pending'
+WHERE id = $1 AND status IN ('pending', 'routing')
 RETURNING id, user_id, amount, status, idempotency_key
 `
 
@@ -155,8 +155,8 @@ RETURNING id, payment_id, attempt_number, channel_id, channel_name, strategy, se
 type CreatePaymentAttemptParams struct {
 	PaymentID          uuid.UUID
 	AttemptNumber      int32
-	ChannelID          uuid.UUID
-	ChannelName        string
+	ChannelID          pgtype.UUID
+	ChannelName        pgtype.Text
 	Strategy           string
 	SelectionReason    string
 	CandidatesSnapshot []byte
@@ -471,26 +471,26 @@ func (q *Queries) UpdateChannelMetrics(ctx context.Context, arg UpdateChannelMet
 
 const updatePaymentStatus = `-- name: UpdatePaymentStatus :one
 UPDATE payments
-SET status = $2::payment_status
-WHERE id = $1
+SET status = $1::payment_status
+WHERE id = $2
   AND status NOT IN ('success', 'failure')
   AND (
-      ($2::payment_status = 'routing' AND status IN ('pending', 'routing', 'processing', 'indeterminate'))
-      OR ($2::payment_status = 'processing' AND status = 'routing')
-      OR ($2::payment_status = 'indeterminate' AND status = 'processing')
-      OR ($2::payment_status = 'success' AND status IN ('processing', 'indeterminate'))
-      OR ($2::payment_status = 'failure' AND status IN ('pending', 'routing', 'processing', 'indeterminate'))
+      ($1::payment_status = 'routing' AND status IN ('pending', 'routing', 'processing', 'indeterminate'))
+      OR ($1::payment_status = 'processing' AND status = 'routing')
+      OR ($1::payment_status = 'indeterminate' AND status = 'processing')
+      OR ($1::payment_status = 'success' AND status IN ('processing', 'indeterminate'))
+      OR ($1::payment_status = 'failure' AND status IN ('pending', 'routing', 'processing', 'indeterminate'))
   )
 RETURNING id, user_id, amount, status, idempotency_key
 `
 
 type UpdatePaymentStatusParams struct {
-	ID     uuid.UUID
 	Status PaymentStatus
+	ID     uuid.UUID
 }
 
 func (q *Queries) UpdatePaymentStatus(ctx context.Context, arg UpdatePaymentStatusParams) (Payment, error) {
-	row := q.db.QueryRow(ctx, updatePaymentStatus, arg.ID, arg.Status)
+	row := q.db.QueryRow(ctx, updatePaymentStatus, arg.Status, arg.ID)
 	var i Payment
 	err := row.Scan(
 		&i.ID,
