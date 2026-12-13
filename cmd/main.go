@@ -103,6 +103,7 @@ func main() {
 	r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	r.POST("/payment", apiHandler.Pay)
+	r.GET("/payments", apiHandler.ListPayments)
 	r.GET("/payment/:id", apiHandler.GetPayment)
 	r.GET("/payment/:id/attempts", apiHandler.GetPaymentAttempts)
 

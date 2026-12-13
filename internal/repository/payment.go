@@ -85,6 +85,10 @@ func (r *PaymentRepository) GetPayment(ctx context.Context, paymentID uuid.UUID)
 	return r.queries.GetPayment(ctx, paymentID)
 }
 
+func (r *PaymentRepository) ListPayments(ctx context.Context, limit int32) ([]db.Payment, error) {
+	return r.queries.ListPayments(ctx, limit)
+}
+
 func (r *PaymentRepository) ClaimPaymentForRouting(ctx context.Context, paymentID uuid.UUID) (db.Payment, error) {
 	return r.queries.ClaimPaymentForRouting(ctx, paymentID)
 }

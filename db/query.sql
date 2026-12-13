@@ -8,6 +8,11 @@ RETURNING *;
 SELECT * FROM payments
 WHERE id = $1 LIMIT 1;
 
+-- name: ListPayments :many
+SELECT * FROM payments
+ORDER BY created_at DESC
+LIMIT $1;
+
 -- name: GetPaymentByIdempotencyKey :one
 SELECT * FROM payments
 WHERE idempotency_key = $1 LIMIT 1;

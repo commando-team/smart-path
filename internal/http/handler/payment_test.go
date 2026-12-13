@@ -24,14 +24,17 @@ type fakePaymentService struct {
 	paymentID      uuid.UUID
 	payResult      *service.PayResult
 	payment        *db.Payment
+	payments       []db.Payment
 	attempts       []domain.PaymentAttempt
 	err            error
 	payCalled      bool
 	getCalled      bool
+	listCalled     bool
 	attemptsCalled bool
 	gotID          uuid.UUID
 	gotIdemKey     string
 	gotStrategy    string
+	gotLimit       int32
 }
 
 func (f *fakePaymentService) Pay(
@@ -66,6 +69,15 @@ func (f *fakePaymentService) GetPayment(
 	return f.payment, f.err
 }
 
+func (f *fakePaymentService) ListPayments(
+	ctx context.Context,
+	limit int32,
+) ([]db.Payment, error) {
+	f.listCalled = true
+	f.gotLimit = limit
+	return f.payments, f.err
+}
+
 func (f *fakePaymentService) GetPaymentAttempts(
 	ctx context.Context,
 	paymentID uuid.UUID,
@@ -81,6 +93,7 @@ func newTestRouter(svc *fakePaymentService) *gin.Engine {
 	h := NewApiHandler(log, svc)
 	router := gin.New()
 	router.POST("/payment", h.Pay)
+	router.GET("/payments", h.ListPayments)
 	router.GET("/payment/:id", h.GetPayment)
 	router.GET("/payment/:id/attempts", h.GetPaymentAttempts)
 	return router
@@ -124,6 +137,47 @@ func TestPayAPI_ServiceError(t *testing.T) {
 	router.ServeHTTP(rec, req)
 	assert.Equal(t, http.StatusInternalServerError, rec.Code)
 	assert.True(t, svc.payCalled)
+}
+
+func TestListPaymentsAPI(t *testing.T) {
+	id := uuid.New()
+	userID := uuid.New()
+	payments := []db.Payment{
+		{ID: id, UserID: userID, Amount: 1000, Status: db.PaymentStatusSuccess},
+	}
+
+	tests := []struct {
+		name       string
+		path       string
+		service    *fakePaymentService
+		wantStatus int
+		wantCall   bool
+		wantLimit  int32
+	}{
+		{"default limit", "/payments", &fakePaymentService{payments: payments}, http.StatusOK, true, 50},
+		{"custom limit", "/payments?limit=10", &fakePaymentService{payments: payments}, http.StatusOK, true, 10},
+		{"zero limit", "/payments?limit=0", &fakePaymentService{}, http.StatusBadRequest, false, 0},
+		{"too large limit", "/payments?limit=201", &fakePaymentService{}, http.StatusBadRequest, false, 0},
+		{"non-numeric limit", "/payments?limit=abc", &fakePaymentService{}, http.StatusBadRequest, false, 0},
+		{"service error", "/payments", &fakePaymentService{err: errors.New("db error")}, http.StatusInternalServerError, true, 50},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			router := newTestRouter(tc.service)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
+
+			assert.Equal(t, tc.wantStatus, rec.Code)
+			assert.Equal(t, tc.wantCall, tc.service.listCalled)
+			if tc.wantCall {
+				assert.Equal(t, tc.wantLimit, tc.service.gotLimit)
+			}
+			if tc.wantStatus == http.StatusOK {
+				assert.Contains(t, rec.Body.String(), id.String())
+			}
+		})
+	}
 }
 
 func TestGetPaymentAPI(t *testing.T) {

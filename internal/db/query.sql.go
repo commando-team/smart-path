@@ -49,7 +49,7 @@ const claimPaymentForRouting = `-- name: ClaimPaymentForRouting :one
 UPDATE payments
 SET status = 'routing'
 WHERE id = $1 AND status IN ('pending', 'routing')
-RETURNING id, user_id, amount, status, idempotency_key
+RETURNING id, user_id, amount, status, idempotency_key, created_at
 `
 
 func (q *Queries) ClaimPaymentForRouting(ctx context.Context, id uuid.UUID) (Payment, error) {
@@ -61,6 +61,7 @@ func (q *Queries) ClaimPaymentForRouting(ctx context.Context, id uuid.UUID) (Pay
 		&i.Amount,
 		&i.Status,
 		&i.IdempotencyKey,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -115,7 +116,7 @@ const createPayment = `-- name: CreatePayment :one
 INSERT INTO payments (user_id, amount, status, idempotency_key)
 VALUES ($1, $2, $3, $4)
 ON CONFLICT (idempotency_key) DO NOTHING
-RETURNING id, user_id, amount, status, idempotency_key
+RETURNING id, user_id, amount, status, idempotency_key, created_at
 `
 
 type CreatePaymentParams struct {
@@ -139,6 +140,7 @@ func (q *Queries) CreatePayment(ctx context.Context, arg CreatePaymentParams) (P
 		&i.Amount,
 		&i.Status,
 		&i.IdempotencyKey,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -232,7 +234,7 @@ func (q *Queries) GetChannelByID(ctx context.Context, id uuid.UUID) (Channel, er
 }
 
 const getPayment = `-- name: GetPayment :one
-SELECT id, user_id, amount, status, idempotency_key FROM payments
+SELECT id, user_id, amount, status, idempotency_key, created_at FROM payments
 WHERE id = $1 LIMIT 1
 `
 
@@ -245,12 +247,13 @@ func (q *Queries) GetPayment(ctx context.Context, id uuid.UUID) (Payment, error)
 		&i.Amount,
 		&i.Status,
 		&i.IdempotencyKey,
+		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const getPaymentByIdempotencyKey = `-- name: GetPaymentByIdempotencyKey :one
-SELECT id, user_id, amount, status, idempotency_key FROM payments
+SELECT id, user_id, amount, status, idempotency_key, created_at FROM payments
 WHERE idempotency_key = $1 LIMIT 1
 `
 
@@ -263,6 +266,7 @@ func (q *Queries) GetPaymentByIdempotencyKey(ctx context.Context, idempotencyKey
 		&i.Amount,
 		&i.Status,
 		&i.IdempotencyKey,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -391,6 +395,39 @@ func (q *Queries) ListPaymentAttemptsByPaymentID(ctx context.Context, paymentID 
 	return items, nil
 }
 
+const listPayments = `-- name: ListPayments :many
+SELECT id, user_id, amount, status, idempotency_key, created_at FROM payments
+ORDER BY created_at DESC
+LIMIT $1
+`
+
+func (q *Queries) ListPayments(ctx context.Context, limit int32) ([]Payment, error) {
+	rows, err := q.db.Query(ctx, listPayments, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Payment
+	for rows.Next() {
+		var i Payment
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Amount,
+			&i.Status,
+			&i.IdempotencyKey,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateChannel = `-- name: UpdateChannel :one
 UPDATE channels
 SET name = $2,
@@ -503,7 +540,7 @@ WHERE id = $2
       OR ($1::payment_status = 'success' AND status IN ('processing', 'indeterminate'))
       OR ($1::payment_status = 'failure' AND status IN ('pending', 'routing', 'processing', 'indeterminate'))
   )
-RETURNING id, user_id, amount, status, idempotency_key
+RETURNING id, user_id, amount, status, idempotency_key, created_at
 `
 
 type UpdatePaymentStatusParams struct {
@@ -520,6 +557,7 @@ func (q *Queries) UpdatePaymentStatus(ctx context.Context, arg UpdatePaymentStat
 		&i.Amount,
 		&i.Status,
 		&i.IdempotencyKey,
+		&i.CreatedAt,
 	)
 	return i, err
 }

@@ -81,6 +81,7 @@ type Payment struct {
 	Amount         int64
 	Status         PaymentStatus
 	IdempotencyKey pgtype.Text
+	CreatedAt      pgtype.Timestamptz
 }
 
 type PaymentAttempt struct {

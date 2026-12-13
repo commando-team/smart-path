@@ -3,6 +3,7 @@ package handler
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/commando-team/smart-path/internal/db"
@@ -88,6 +89,49 @@ func (h *ApiHandler) Pay(c *gin.Context) {
 		PaymentID: result.PaymentID,
 		Status:    strings.ToUpper(string(result.Status)),
 	})
+}
+
+// ListPayments godoc
+// @Summary      Список последних платежей
+// @Description  Возвращает список последних платежей (по умолчанию 50, максимум 200)
+// @Tags         Payment
+// @Produce      json
+// @Param        limit query int false "Количество записей (1..200)"
+// @Success      200 {array} handler.PaymentDetailsResponse
+// @Router       /payments [get]
+func (h *ApiHandler) ListPayments(c *gin.Context) {
+	limit := int32(50)
+	if rawLimit := strings.TrimSpace(c.Query("limit")); rawLimit != "" {
+		parsed, err := strconv.Atoi(rawLimit)
+		if err != nil || parsed <= 0 || parsed > 200 {
+			c.Status(http.StatusBadRequest)
+			return
+		}
+		limit = int32(parsed)
+	}
+
+	payments, err := h.payment.ListPayments(c.Request.Context(), limit)
+	if err != nil {
+		h.log.Error("failed to list payments", logger.Err(err))
+		c.Status(http.StatusInternalServerError)
+		return
+	}
+
+	resp := make([]PaymentDetailsResponse, 0, len(payments))
+	for _, p := range payments {
+		item := PaymentDetailsResponse{
+			ID:     p.ID,
+			UserID: p.UserID,
+			Amount: p.Amount,
+			Status: p.Status,
+		}
+		if p.IdempotencyKey.Valid {
+			item.IdempotencyKey = p.IdempotencyKey.String
+		}
+		resp = append(resp, item)
+	}
+
+	c.JSON(http.StatusOK, resp)
 }
 
 // GetPayment godoc

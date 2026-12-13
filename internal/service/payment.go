@@ -27,6 +27,7 @@ type PayResult struct {
 type PaymentRepository interface {
 	CreatePayment(ctx context.Context, userID uuid.UUID, amount int64, status string, idempotencyKey string) (db.Payment, bool, error)
 	GetPayment(ctx context.Context, paymentID uuid.UUID) (db.Payment, error)
+	ListPayments(ctx context.Context, limit int32) ([]db.Payment, error)
 	UpdateStatus(ctx context.Context, paymentID uuid.UUID, status string) error
 }
 
@@ -135,6 +136,19 @@ func (s *PaymentService) GetPayment(ctx context.Context, paymentID uuid.UUID) (*
 	}
 
 	return &payment, nil
+}
+
+func (s *PaymentService) ListPayments(ctx context.Context, limit int32) ([]db.Payment, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	payments, err := s.repo.ListPayments(ctx, limit)
+	if err != nil {
+		s.log.Error("failed to list payments", logger.Err(err))
+		return nil, fmt.Errorf("list payments: %w", err)
+	}
+
+	return payments, nil
 }
 
 func (s *PaymentService) GetPaymentAttempts(ctx context.Context, paymentID uuid.UUID) ([]domain.PaymentAttempt, error) {
