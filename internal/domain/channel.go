@@ -24,4 +24,6 @@ type Channel struct {
 	ConsecutiveFailures int64      `json:"consecutiveFailures"`
 	CircuitState        string     `json:"circuitState"`
 	DisabledUntil       *time.Time `json:"disabledUntil,omitempty"`
+	AvailableFrom       *string    `json:"availableFrom,omitempty"`
+	AvailableTo         *string    `json:"availableTo,omitempty"`
 }

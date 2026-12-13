@@ -58,6 +58,11 @@ func SelectChannelAt(
 			decision.Candidates = append(decision.Candidates, eval)
 			continue
 		}
+		if !isWithinAvailabilityWindow(ch.AvailableFrom, ch.AvailableTo, now) {
+			eval.Reason = fmt.Sprintf("skipped: outside availability window (%s-%s UTC)", *ch.AvailableFrom, *ch.AvailableTo)
+			decision.Candidates = append(decision.Candidates, eval)
+			continue
+		}
 		if circuitState == domain.CircuitOpen && ch.DisabledUntil != nil && ch.DisabledUntil.After(now) {
 			eval.Reason = fmt.Sprintf("skipped: circuit breaker open until %s", ch.DisabledUntil.Format(time.RFC3339))
 			decision.Candidates = append(decision.Candidates, eval)
@@ -99,6 +104,31 @@ func SelectChannelAt(
 		best.Name, strategy, bestScore, eligibleCount,
 	)
 	return decision
+}
+
+func isWithinAvailabilityWindow(from, to *string, now time.Time) bool {
+	if from == nil || to == nil || *from == "" || *to == "" {
+		return true
+	}
+
+	fromT, err := time.Parse("15:04", *from)
+	if err != nil {
+		return true
+	}
+	toT, err := time.Parse("15:04", *to)
+	if err != nil {
+		return true
+	}
+
+	utcNow := now.UTC()
+	curMin := utcNow.Hour()*60 + utcNow.Minute()
+	fromMin := fromT.Hour()*60 + fromT.Minute()
+	toMin := toT.Hour()*60 + toT.Minute()
+
+	if fromMin <= toMin {
+		return curMin >= fromMin && curMin <= toMin
+	}
+	return curMin >= fromMin || curMin <= toMin
 }
 
 func isBetterCandidate(candidate *domain.Channel, candidateScore int64, currentBest *domain.Channel, bestScore int64, strategy RoutingStrategy) bool {

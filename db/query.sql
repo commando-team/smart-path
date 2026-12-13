@@ -60,8 +60,8 @@ SELECT * FROM channels
 WHERE id = $1 LIMIT 1;
 
 -- name: CreateChannel :one
-INSERT INTO channels (name, is_active, fee_percent, success_percent, latency_ms)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO channels (name, is_active, fee_percent, success_percent, latency_ms, available_from, available_to)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 RETURNING *;
 
 -- name: UpdateChannel :one
@@ -71,6 +71,8 @@ SET name = $2,
     fee_percent = $4,
     success_percent = $5,
     latency_ms = $6,
+    available_from = $7,
+    available_to = $8,
     circuit_state = CASE WHEN $3 = true THEN 'closed' ELSE circuit_state END,
     disabled_until = CASE WHEN $3 = true THEN NULL ELSE disabled_until END,
     consecutive_failures = CASE WHEN $3 = true THEN 0 ELSE consecutive_failures END,

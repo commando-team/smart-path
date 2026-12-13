@@ -78,6 +78,8 @@ func (r *ChannelRepository) CreateChannel(ctx context.Context, ch *domain.Channe
 		FeePercent:     ch.FeePercent,
 		SuccessPercent: ch.SuccessPercent,
 		LatencyMs:      ch.LatencyMs,
+		AvailableFrom:  toPgText(ch.AvailableFrom),
+		AvailableTo:    toPgText(ch.AvailableTo),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create channel: %w", err)
@@ -93,6 +95,8 @@ func (r *ChannelRepository) UpdateChannel(ctx context.Context, ch *domain.Channe
 		FeePercent:     ch.FeePercent,
 		SuccessPercent: ch.SuccessPercent,
 		LatencyMs:      ch.LatencyMs,
+		AvailableFrom:  toPgText(ch.AvailableFrom),
+		AvailableTo:    toPgText(ch.AvailableTo),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("update channel: %w", err)
@@ -166,11 +170,30 @@ func computeNextChannelMetrics(ch db.Channel, success bool, latencyMs int64, now
 	}
 }
 
+func toPgText(v *string) pgtype.Text {
+	if v == nil || *v == "" {
+		return pgtype.Text{Valid: false}
+	}
+	return pgtype.Text{String: *v, Valid: true}
+}
+
 func toDomainChannel(c db.Channel) *domain.Channel {
 	var disabledUntil *time.Time
 	if c.DisabledUntil.Valid {
 		t := c.DisabledUntil.Time
 		disabledUntil = &t
+	}
+
+	var availableFrom *string
+	if c.AvailableFrom.Valid {
+		v := c.AvailableFrom.String
+		availableFrom = &v
+	}
+
+	var availableTo *string
+	if c.AvailableTo.Valid {
+		v := c.AvailableTo.String
+		availableTo = &v
 	}
 
 	circuitState := c.CircuitState
@@ -190,5 +213,7 @@ func toDomainChannel(c db.Channel) *domain.Channel {
 		ConsecutiveFailures: c.ConsecutiveFailures,
 		CircuitState:        circuitState,
 		DisabledUntil:       disabledUntil,
+		AvailableFrom:       availableFrom,
+		AvailableTo:         availableTo,
 	}
 }

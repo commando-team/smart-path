@@ -1,0 +1,3 @@
+ALTER TABLE channels
+    ADD COLUMN IF NOT EXISTS available_from VARCHAR(5),
+    ADD COLUMN IF NOT EXISTS available_to VARCHAR(5);

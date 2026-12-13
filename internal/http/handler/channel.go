@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/commando-team/smart-path/internal/domain"
 	"github.com/commando-team/smart-path/internal/logger"
@@ -31,19 +32,23 @@ func NewChannelHandler(log *slog.Logger, service ChannelService) *ChannelHandler
 }
 
 type CreateChannelRequest struct {
-	Name           string `json:"name" binding:"required"`
-	IsActive       *bool  `json:"isActive" binding:"required"`
-	FeePercent     int64  `json:"feePercent" binding:"gte=0"`
-	SuccessPercent int64  `json:"successPercent" binding:"gte=0,lte=100"`
-	LatencyMs      int64  `json:"latencyMs" binding:"gte=0"`
+	Name           string  `json:"name" binding:"required"`
+	IsActive       *bool   `json:"isActive" binding:"required"`
+	FeePercent     int64   `json:"feePercent" binding:"gte=0"`
+	SuccessPercent int64   `json:"successPercent" binding:"gte=0,lte=100"`
+	LatencyMs      int64   `json:"latencyMs" binding:"gte=0"`
+	AvailableFrom  *string `json:"availableFrom,omitempty"`
+	AvailableTo    *string `json:"availableTo,omitempty"`
 }
 
 type UpdateChannelRequest struct {
-	Name           string `json:"name" binding:"required"`
-	IsActive       *bool  `json:"isActive" binding:"required"`
-	FeePercent     int64  `json:"feePercent" binding:"gte=0"`
-	SuccessPercent int64  `json:"successPercent" binding:"gte=0,lte=100"`
-	LatencyMs      int64  `json:"latencyMs" binding:"gte=0"`
+	Name           string  `json:"name" binding:"required"`
+	IsActive       *bool   `json:"isActive" binding:"required"`
+	FeePercent     int64   `json:"feePercent" binding:"gte=0"`
+	SuccessPercent int64   `json:"successPercent" binding:"gte=0,lte=100"`
+	LatencyMs      int64   `json:"latencyMs" binding:"gte=0"`
+	AvailableFrom  *string `json:"availableFrom,omitempty"`
+	AvailableTo    *string `json:"availableTo,omitempty"`
 }
 
 // ListChannels godoc
@@ -105,12 +110,19 @@ func (h *ChannelHandler) CreateChannel(c *gin.Context) {
 		return
 	}
 
+	if !isValidAvailabilityWindow(req.AvailableFrom, req.AvailableTo) {
+		c.Status(http.StatusBadRequest)
+		return
+	}
+
 	ch := &domain.Channel{
 		Name:           req.Name,
 		IsActive:       *req.IsActive,
 		FeePercent:     req.FeePercent,
 		SuccessPercent: req.SuccessPercent,
 		LatencyMs:      req.LatencyMs,
+		AvailableFrom:  req.AvailableFrom,
+		AvailableTo:    req.AvailableTo,
 	}
 
 	created, err := h.service.CreateChannel(c.Request.Context(), ch)
@@ -146,6 +158,11 @@ func (h *ChannelHandler) UpdateChannel(c *gin.Context) {
 		return
 	}
 
+	if !isValidAvailabilityWindow(req.AvailableFrom, req.AvailableTo) {
+		c.Status(http.StatusBadRequest)
+		return
+	}
+
 	ch := &domain.Channel{
 		Id:             id,
 		Name:           req.Name,
@@ -153,6 +170,8 @@ func (h *ChannelHandler) UpdateChannel(c *gin.Context) {
 		FeePercent:     req.FeePercent,
 		SuccessPercent: req.SuccessPercent,
 		LatencyMs:      req.LatencyMs,
+		AvailableFrom:  req.AvailableFrom,
+		AvailableTo:    req.AvailableTo,
 	}
 
 	updated, err := h.service.UpdateChannel(c.Request.Context(), ch)
@@ -163,4 +182,22 @@ func (h *ChannelHandler) UpdateChannel(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, updated)
+}
+
+func isValidAvailabilityWindow(from, to *string) bool {
+	if from == nil && to == nil {
+		return true
+	}
+	if from == nil || to == nil {
+		return false
+	}
+	return isValidHHMM(*from) && isValidHHMM(*to)
+}
+
+func isValidHHMM(s string) bool {
+	if len(s) != 5 {
+		return false
+	}
+	_, err := time.Parse("15:04", s)
+	return err == nil
 }

@@ -20,7 +20,7 @@ WHERE id = $1
   AND is_active = true
   AND circuit_state = 'open'
   AND disabled_until <= NOW()
-RETURNING id, name, is_active, fee_percent, success_percent, latency_ms, total_requests, failed_requests, consecutive_failures, updated_at, circuit_state, disabled_until
+RETURNING id, name, is_active, fee_percent, success_percent, latency_ms, total_requests, failed_requests, consecutive_failures, updated_at, circuit_state, disabled_until, available_from, available_to
 `
 
 func (q *Queries) ClaimHalfOpenChannel(ctx context.Context, id uuid.UUID) (Channel, error) {
@@ -39,6 +39,8 @@ func (q *Queries) ClaimHalfOpenChannel(ctx context.Context, id uuid.UUID) (Chann
 		&i.UpdatedAt,
 		&i.CircuitState,
 		&i.DisabledUntil,
+		&i.AvailableFrom,
+		&i.AvailableTo,
 	)
 	return i, err
 }
@@ -64,9 +66,9 @@ func (q *Queries) ClaimPaymentForRouting(ctx context.Context, id uuid.UUID) (Pay
 }
 
 const createChannel = `-- name: CreateChannel :one
-INSERT INTO channels (name, is_active, fee_percent, success_percent, latency_ms)
-VALUES ($1, $2, $3, $4, $5)
-RETURNING id, name, is_active, fee_percent, success_percent, latency_ms, total_requests, failed_requests, consecutive_failures, updated_at, circuit_state, disabled_until
+INSERT INTO channels (name, is_active, fee_percent, success_percent, latency_ms, available_from, available_to)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id, name, is_active, fee_percent, success_percent, latency_ms, total_requests, failed_requests, consecutive_failures, updated_at, circuit_state, disabled_until, available_from, available_to
 `
 
 type CreateChannelParams struct {
@@ -75,6 +77,8 @@ type CreateChannelParams struct {
 	FeePercent     int64
 	SuccessPercent int64
 	LatencyMs      int64
+	AvailableFrom  pgtype.Text
+	AvailableTo    pgtype.Text
 }
 
 func (q *Queries) CreateChannel(ctx context.Context, arg CreateChannelParams) (Channel, error) {
@@ -84,6 +88,8 @@ func (q *Queries) CreateChannel(ctx context.Context, arg CreateChannelParams) (C
 		arg.FeePercent,
 		arg.SuccessPercent,
 		arg.LatencyMs,
+		arg.AvailableFrom,
+		arg.AvailableTo,
 	)
 	var i Channel
 	err := row.Scan(
@@ -99,6 +105,8 @@ func (q *Queries) CreateChannel(ctx context.Context, arg CreateChannelParams) (C
 		&i.UpdatedAt,
 		&i.CircuitState,
 		&i.DisabledUntil,
+		&i.AvailableFrom,
+		&i.AvailableTo,
 	)
 	return i, err
 }
@@ -197,7 +205,7 @@ func (q *Queries) CreatePaymentAttempt(ctx context.Context, arg CreatePaymentAtt
 }
 
 const getChannelByID = `-- name: GetChannelByID :one
-SELECT id, name, is_active, fee_percent, success_percent, latency_ms, total_requests, failed_requests, consecutive_failures, updated_at, circuit_state, disabled_until FROM channels
+SELECT id, name, is_active, fee_percent, success_percent, latency_ms, total_requests, failed_requests, consecutive_failures, updated_at, circuit_state, disabled_until, available_from, available_to FROM channels
 WHERE id = $1 LIMIT 1
 `
 
@@ -217,6 +225,8 @@ func (q *Queries) GetChannelByID(ctx context.Context, id uuid.UUID) (Channel, er
 		&i.UpdatedAt,
 		&i.CircuitState,
 		&i.DisabledUntil,
+		&i.AvailableFrom,
+		&i.AvailableTo,
 	)
 	return i, err
 }
@@ -258,7 +268,7 @@ func (q *Queries) GetPaymentByIdempotencyKey(ctx context.Context, idempotencyKey
 }
 
 const listActiveChannels = `-- name: ListActiveChannels :many
-SELECT id, name, is_active, fee_percent, success_percent, latency_ms, total_requests, failed_requests, consecutive_failures, updated_at, circuit_state, disabled_until FROM channels
+SELECT id, name, is_active, fee_percent, success_percent, latency_ms, total_requests, failed_requests, consecutive_failures, updated_at, circuit_state, disabled_until, available_from, available_to FROM channels
 WHERE is_active = true
   AND (
       circuit_state = 'closed'
@@ -289,6 +299,8 @@ func (q *Queries) ListActiveChannels(ctx context.Context) ([]Channel, error) {
 			&i.UpdatedAt,
 			&i.CircuitState,
 			&i.DisabledUntil,
+			&i.AvailableFrom,
+			&i.AvailableTo,
 		); err != nil {
 			return nil, err
 		}
@@ -301,7 +313,7 @@ func (q *Queries) ListActiveChannels(ctx context.Context) ([]Channel, error) {
 }
 
 const listChannels = `-- name: ListChannels :many
-SELECT id, name, is_active, fee_percent, success_percent, latency_ms, total_requests, failed_requests, consecutive_failures, updated_at, circuit_state, disabled_until FROM channels
+SELECT id, name, is_active, fee_percent, success_percent, latency_ms, total_requests, failed_requests, consecutive_failures, updated_at, circuit_state, disabled_until, available_from, available_to FROM channels
 ORDER BY name ASC
 `
 
@@ -327,6 +339,8 @@ func (q *Queries) ListChannels(ctx context.Context) ([]Channel, error) {
 			&i.UpdatedAt,
 			&i.CircuitState,
 			&i.DisabledUntil,
+			&i.AvailableFrom,
+			&i.AvailableTo,
 		); err != nil {
 			return nil, err
 		}
@@ -384,12 +398,14 @@ SET name = $2,
     fee_percent = $4,
     success_percent = $5,
     latency_ms = $6,
+    available_from = $7,
+    available_to = $8,
     circuit_state = CASE WHEN $3 = true THEN 'closed' ELSE circuit_state END,
     disabled_until = CASE WHEN $3 = true THEN NULL ELSE disabled_until END,
     consecutive_failures = CASE WHEN $3 = true THEN 0 ELSE consecutive_failures END,
     updated_at = NOW()
 WHERE id = $1
-RETURNING id, name, is_active, fee_percent, success_percent, latency_ms, total_requests, failed_requests, consecutive_failures, updated_at, circuit_state, disabled_until
+RETURNING id, name, is_active, fee_percent, success_percent, latency_ms, total_requests, failed_requests, consecutive_failures, updated_at, circuit_state, disabled_until, available_from, available_to
 `
 
 type UpdateChannelParams struct {
@@ -399,6 +415,8 @@ type UpdateChannelParams struct {
 	FeePercent     int64
 	SuccessPercent int64
 	LatencyMs      int64
+	AvailableFrom  pgtype.Text
+	AvailableTo    pgtype.Text
 }
 
 func (q *Queries) UpdateChannel(ctx context.Context, arg UpdateChannelParams) (Channel, error) {
@@ -409,6 +427,8 @@ func (q *Queries) UpdateChannel(ctx context.Context, arg UpdateChannelParams) (C
 		arg.FeePercent,
 		arg.SuccessPercent,
 		arg.LatencyMs,
+		arg.AvailableFrom,
+		arg.AvailableTo,
 	)
 	var i Channel
 	err := row.Scan(
@@ -424,6 +444,8 @@ func (q *Queries) UpdateChannel(ctx context.Context, arg UpdateChannelParams) (C
 		&i.UpdatedAt,
 		&i.CircuitState,
 		&i.DisabledUntil,
+		&i.AvailableFrom,
+		&i.AvailableTo,
 	)
 	return i, err
 }

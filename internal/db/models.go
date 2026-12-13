@@ -71,6 +71,8 @@ type Channel struct {
 	UpdatedAt           pgtype.Timestamptz
 	CircuitState        string
 	DisabledUntil       pgtype.Timestamptz
+	AvailableFrom       pgtype.Text
+	AvailableTo         pgtype.Text
 }
 
 type Payment struct {

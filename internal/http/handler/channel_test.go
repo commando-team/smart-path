@@ -70,6 +70,8 @@ func newChannelTestRouter(service *fakeChannelService) *gin.Engine {
 
 func TestChannelAPI_Create(t *testing.T) {
 	id := uuid.New()
+	from := "09:00"
+	to := "21:00"
 	service := &fakeChannelService{channel: &domain.Channel{
 		Id:             id,
 		Name:           "Test Channel",
@@ -77,13 +79,15 @@ func TestChannelAPI_Create(t *testing.T) {
 		FeePercent:     2,
 		SuccessPercent: 100,
 		LatencyMs:      50,
+		AvailableFrom:  &from,
+		AvailableTo:    &to,
 	}}
 	router := newChannelTestRouter(service)
 
 	req := httptest.NewRequest(
 		http.MethodPost,
 		"/channels",
-		strings.NewReader(`{"name":"Test Channel","isActive":false,"feePercent":2,"successPercent":100,"latencyMs":50}`),
+		strings.NewReader(`{"name":"Test Channel","isActive":false,"feePercent":2,"successPercent":100,"latencyMs":50,"availableFrom":"09:00","availableTo":"21:00"}`),
 	)
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -94,6 +98,8 @@ func TestChannelAPI_Create(t *testing.T) {
 	assert.True(t, service.createCalled)
 	assert.Equal(t, "Test Channel", service.createdInput.Name)
 	assert.False(t, service.createdInput.IsActive, "false isActive must be accepted")
+	assert.Equal(t, &from, service.createdInput.AvailableFrom)
+	assert.Equal(t, &to, service.createdInput.AvailableTo)
 }
 
 func TestChannelAPI_CreateInvalidRequests(t *testing.T) {
@@ -107,6 +113,9 @@ func TestChannelAPI_CreateInvalidRequests(t *testing.T) {
 		{"negative success percent", `{"name":"Test","isActive":true,"successPercent":-1}`},
 		{"success percent above 100", `{"name":"Test","isActive":true,"successPercent":101}`},
 		{"negative latency", `{"name":"Test","isActive":true,"latencyMs":-1}`},
+		{"partial availability window", `{"name":"Test","isActive":true,"availableFrom":"09:00"}`},
+		{"invalid availability format", `{"name":"Test","isActive":true,"availableFrom":"25:00","availableTo":"21:00"}`},
+		{"short availability format", `{"name":"Test","isActive":true,"availableFrom":"9:00","availableTo":"21:00"}`},
 		{"invalid JSON", `{"name":`},
 	}
 
