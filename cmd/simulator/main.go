@@ -32,15 +32,17 @@ type paymentStatusResponse struct {
 }
 
 type channelResponse struct {
-	ID                  uuid.UUID `json:"id"`
-	Name                string    `json:"name"`
-	IsActive            bool      `json:"isActive"`
-	FeePercent          int64     `json:"feePercent"`
-	SuccessPercent      int64     `json:"successPercent"`
-	LatencyMs           int64     `json:"latencyMs"`
-	TotalRequests       int64     `json:"totalRequests"`
-	FailedRequests      int64     `json:"failedRequests"`
-	ConsecutiveFailures int64     `json:"consecutiveFailures"`
+	ID                  uuid.UUID  `json:"id"`
+	Name                string     `json:"name"`
+	IsActive            bool       `json:"isActive"`
+	FeePercent          int64      `json:"feePercent"`
+	SuccessPercent      int64      `json:"successPercent"`
+	LatencyMs           int64      `json:"latencyMs"`
+	TotalRequests       int64      `json:"totalRequests"`
+	FailedRequests      int64      `json:"failedRequests"`
+	ConsecutiveFailures int64      `json:"consecutiveFailures"`
+	CircuitState        string     `json:"circuitState"`
+	DisabledUntil       *time.Time `json:"disabledUntil,omitempty"`
 }
 
 func main() {
@@ -226,6 +228,7 @@ func printChannelStats(ctx context.Context, client *http.Client, baseURL string,
 		log.Info("channel metrics",
 			slog.String("name", ch.Name),
 			slog.Bool("active", ch.IsActive),
+			slog.String("circuit_state", ch.CircuitState),
 			slog.Int64("success_percent", ch.SuccessPercent),
 			slog.Int64("latency_ms", ch.LatencyMs),
 			slog.Int64("total_requests", ch.TotalRequests),
