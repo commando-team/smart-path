@@ -394,6 +394,27 @@ paths:
       summary: История попыток и решений маршрутизации платежа
       tags:
       - Payment
+  /payments:
+    get:
+      description: Возвращает список последних платежей (по умолчанию 50, максимум
+        200)
+      parameters:
+      - description: Количество записей (1..200)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/handler.PaymentDetailsResponse'
+            type: array
+      summary: Список последних платежей
+      tags:
+      - Payment
   /routing/compare:
     post:
       consumes:

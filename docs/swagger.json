@@ -233,6 +233,37 @@
                 }
             }
         },
+        "/payments": {
+            "get": {
+                "description": "Возвращает список последних платежей (по умолчанию 50, максимум 200)",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Payment"
+                ],
+                "summary": "Список последних платежей",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Количество записей (1..200)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/handler.PaymentDetailsResponse"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/routing/compare": {
             "post": {
                 "description": "Прогоняет одинаковый поток событий через стратегии cheap и smart на текущих каналах",
