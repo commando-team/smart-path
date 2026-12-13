@@ -18,10 +18,19 @@ SET status = 'routing'
 WHERE id = $1 AND status = 'pending'
 RETURNING *;
 
--- name: UpdatePaymentStatus :exec
+-- name: UpdatePaymentStatus :one
 UPDATE payments
-SET status = $2
-WHERE id = $1;
+SET status = $2::payment_status
+WHERE id = $1
+  AND status NOT IN ('success', 'failure')
+  AND (
+      ($2::payment_status = 'routing' AND status IN ('pending', 'routing', 'processing', 'indeterminate'))
+      OR ($2::payment_status = 'processing' AND status = 'routing')
+      OR ($2::payment_status = 'indeterminate' AND status = 'processing')
+      OR ($2::payment_status = 'success' AND status IN ('processing', 'indeterminate'))
+      OR ($2::payment_status = 'failure' AND status IN ('pending', 'routing', 'processing', 'indeterminate'))
+  )
+RETURNING *;
 
 -- name: ListChannels :many
 SELECT * FROM channels

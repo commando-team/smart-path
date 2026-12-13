@@ -113,40 +113,54 @@ func (o *Orchestrator) ProcessPayment(ctx context.Context, payment *db.Payment) 
 		switch result {
 		case channel.Success:
 			logWithParams.Info("payment successful")
-			_ = o.channelRepo.RecordAttempt(ctx, selectedChannel.Id, true, latencyMs)
+			o.recordChannelAttempt(ctx, logWithParams, selectedChannel.Id, true, latencyMs)
 			o.saveAttempt(ctx, logWithParams, payment.ID, attemptNum, selectedChannel, decision, "success", "", latencyMs)
 			return o.paymentRepo.UpdateStatus(ctx, payment.ID, StatusSuccess)
 
 		case channel.InsufficientFunds:
 			logWithParams.Warn("insufficient funds, failing payment", logger.Err(simErr))
-			_ = o.channelRepo.RecordAttempt(ctx, selectedChannel.Id, true, latencyMs)
+			o.recordChannelAttempt(ctx, logWithParams, selectedChannel.Id, true, latencyMs)
 			o.saveAttempt(ctx, logWithParams, payment.ID, attemptNum, selectedChannel, decision, "insufficient_funds", errReason(simErr), latencyMs)
 			return o.paymentRepo.UpdateStatus(ctx, payment.ID, StatusFailure)
 
 		case channel.Timeout:
 			logWithParams.Warn("channel timeout, checking status...")
-			_ = o.paymentRepo.UpdateStatus(ctx, payment.ID, StatusIndeterminate)
+			if err := o.paymentRepo.UpdateStatus(ctx, payment.ID, StatusIndeterminate); err != nil {
+				return fmt.Errorf("failed to update status to INDETERMINATE: %w", err)
+			}
 
 			checkResult, _ := channel.SimulateCheckStatus(ctx, selectedChannel, payment)
 			if checkResult == channel.Success {
-				_ = o.channelRepo.RecordAttempt(ctx, selectedChannel.Id, true, latencyMs)
+				o.recordChannelAttempt(ctx, logWithParams, selectedChannel.Id, true, latencyMs)
 				o.saveAttempt(ctx, logWithParams, payment.ID, attemptNum, selectedChannel, decision, "success", "gateway timeout resolved as success", latencyMs)
 				return o.paymentRepo.UpdateStatus(ctx, payment.ID, StatusSuccess)
 			}
 
-			_ = o.channelRepo.RecordAttempt(ctx, selectedChannel.Id, false, latencyMs)
+			o.recordChannelAttempt(ctx, logWithParams, selectedChannel.Id, false, latencyMs)
 			o.saveAttempt(ctx, logWithParams, payment.ID, attemptNum, selectedChannel, decision, "timeout", errReason(simErr), latencyMs)
 
 		case channel.TechnicalError:
 			logWithParams.Warn("technical failure, retrying with next channel", logger.Err(simErr))
-			_ = o.channelRepo.RecordAttempt(ctx, selectedChannel.Id, false, latencyMs)
+			o.recordChannelAttempt(ctx, logWithParams, selectedChannel.Id, false, latencyMs)
 			o.saveAttempt(ctx, logWithParams, payment.ID, attemptNum, selectedChannel, decision, "technical_error", errReason(simErr), latencyMs)
 
 		case channel.Failure:
 			logWithParams.Warn("channel failure, retrying with next channel")
-			_ = o.channelRepo.RecordAttempt(ctx, selectedChannel.Id, false, latencyMs)
+			o.recordChannelAttempt(ctx, logWithParams, selectedChannel.Id, false, latencyMs)
 			o.saveAttempt(ctx, logWithParams, payment.ID, attemptNum, selectedChannel, decision, "failure", errReason(simErr), latencyMs)
 		}
+	}
+}
+
+func (o *Orchestrator) recordChannelAttempt(
+	ctx context.Context,
+	log *slog.Logger,
+	channelID uuid.UUID,
+	success bool,
+	latencyMs int64,
+) {
+	if err := o.channelRepo.RecordAttempt(ctx, channelID, success, latencyMs); err != nil {
+		log.Warn("failed to record channel metrics", logger.Err(err))
 	}
 }
 

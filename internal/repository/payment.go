@@ -12,6 +12,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+var ErrInvalidStatusTransition = errors.New("invalid payment status transition")
+
 type PaymentRepository struct {
 	queries *db.Queries
 }
@@ -26,10 +28,18 @@ func (r *PaymentRepository) UpdateStatus(ctx context.Context, paymentID uuid.UUI
 		return fmt.Errorf("failed to scan status: %w", err)
 	}
 
-	return r.queries.UpdatePaymentStatus(ctx, db.UpdatePaymentStatusParams{
+	_, err := r.queries.UpdatePaymentStatus(ctx, db.UpdatePaymentStatusParams{
 		ID:     paymentID,
 		Status: paymentStatus,
 	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("%w: target status %s", ErrInvalidStatusTransition, status)
+		}
+		return fmt.Errorf("update payment status: %w", err)
+	}
+
+	return nil
 }
 
 func (r *PaymentRepository) CreatePayment(

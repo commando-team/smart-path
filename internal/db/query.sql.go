@@ -469,10 +469,19 @@ func (q *Queries) UpdateChannelMetrics(ctx context.Context, arg UpdateChannelMet
 	return err
 }
 
-const updatePaymentStatus = `-- name: UpdatePaymentStatus :exec
+const updatePaymentStatus = `-- name: UpdatePaymentStatus :one
 UPDATE payments
-SET status = $2
+SET status = $2::payment_status
 WHERE id = $1
+  AND status NOT IN ('success', 'failure')
+  AND (
+      ($2::payment_status = 'routing' AND status IN ('pending', 'routing', 'processing', 'indeterminate'))
+      OR ($2::payment_status = 'processing' AND status = 'routing')
+      OR ($2::payment_status = 'indeterminate' AND status = 'processing')
+      OR ($2::payment_status = 'success' AND status IN ('processing', 'indeterminate'))
+      OR ($2::payment_status = 'failure' AND status IN ('pending', 'routing', 'processing', 'indeterminate'))
+  )
+RETURNING id, user_id, amount, status, idempotency_key
 `
 
 type UpdatePaymentStatusParams struct {
@@ -480,7 +489,15 @@ type UpdatePaymentStatusParams struct {
 	Status PaymentStatus
 }
 
-func (q *Queries) UpdatePaymentStatus(ctx context.Context, arg UpdatePaymentStatusParams) error {
-	_, err := q.db.Exec(ctx, updatePaymentStatus, arg.ID, arg.Status)
-	return err
+func (q *Queries) UpdatePaymentStatus(ctx context.Context, arg UpdatePaymentStatusParams) (Payment, error) {
+	row := q.db.QueryRow(ctx, updatePaymentStatus, arg.ID, arg.Status)
+	var i Payment
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Amount,
+		&i.Status,
+		&i.IdempotencyKey,
+	)
+	return i, err
 }
