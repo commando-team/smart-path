@@ -31,6 +31,7 @@ type fakePaymentService struct {
 	attemptsCalled bool
 	gotID          uuid.UUID
 	gotIdemKey     string
+	gotStrategy    string
 }
 
 func (f *fakePaymentService) Pay(
@@ -38,9 +39,11 @@ func (f *fakePaymentService) Pay(
 	userID uuid.UUID,
 	amount int64,
 	idempotencyKey string,
+	strategy string,
 ) (*service.PayResult, error) {
 	f.payCalled = true
 	f.gotIdemKey = idempotencyKey
+	f.gotStrategy = strategy
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -95,6 +98,7 @@ func TestPayAPI_InvalidFields(t *testing.T) {
 		{"zero amount", `{"userId":"` + userID + `","amount":0}`},
 		{"negative amount", `{"userId":"` + userID + `","amount":-1}`},
 		{"amount is a string", `{"userId":"` + userID + `","amount":"1000"}`},
+		{"invalid strategy", `{"userId":"` + userID + `","amount":1000,"strategy":"unknown"}`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -217,7 +221,7 @@ func TestPayAPI_Success(t *testing.T) {
 	router.POST("/payment", apiHandler.Pay)
 
 	userID := uuid.New()
-	body := `{"userId":"` + userID.String() + `","amount":1000}`
+	body := `{"userId":"` + userID.String() + `","amount":1000,"strategy":"cheap"}`
 
 	req := httptest.NewRequest(
 		http.MethodPost,
@@ -232,6 +236,7 @@ func TestPayAPI_Success(t *testing.T) {
 	assert.Equal(t, http.StatusCreated, rec.Code)
 	assert.Contains(t, rec.Body.String(), expectedPaymentID.String())
 	assert.Contains(t, rec.Body.String(), `"status":"PENDING"`)
+	assert.Equal(t, "cheap", svc.gotStrategy)
 }
 
 func TestPayAPI_Idempotency(t *testing.T) {

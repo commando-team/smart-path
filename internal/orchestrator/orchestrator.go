@@ -70,7 +70,22 @@ func New(
 }
 
 func (o *Orchestrator) ProcessPayment(ctx context.Context, payment *db.Payment) error {
-	o.log.Info("starting payment processing", slog.String("payment_id", payment.ID.String()))
+	return o.ProcessPaymentWithStrategy(ctx, payment, router.StrategySmart)
+}
+
+func (o *Orchestrator) ProcessPaymentWithStrategy(
+	ctx context.Context,
+	payment *db.Payment,
+	strategy router.RoutingStrategy,
+) error {
+	if strategy != router.StrategyCheap && strategy != router.StrategySmart {
+		strategy = router.StrategySmart
+	}
+
+	o.log.Info("starting payment processing",
+		slog.String("payment_id", payment.ID.String()),
+		slog.String("strategy", string(strategy)),
+	)
 
 	channels, err := o.channelRepo.GetActiveChannels(ctx)
 	if err != nil {
@@ -86,7 +101,7 @@ func (o *Orchestrator) ProcessPayment(ctx context.Context, payment *db.Payment) 
 			return fmt.Errorf("failed to update status to ROUTING: %w", err)
 		}
 
-		decision := router.SelectChannel(channels, router.StrategySmart, triedChannels)
+		decision := router.SelectChannel(channels, strategy, triedChannels)
 		selectedChannel := decision.Selected
 
 		if selectedChannel == nil {

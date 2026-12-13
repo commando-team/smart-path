@@ -12,6 +12,7 @@ import (
 	"github.com/commando-team/smart-path/internal/kafka"
 	"github.com/commando-team/smart-path/internal/logger"
 	"github.com/commando-team/smart-path/internal/orchestrator"
+	"github.com/commando-team/smart-path/internal/router"
 	"github.com/google/uuid"
 )
 
@@ -58,7 +59,17 @@ func NewPaymentService(
 	}
 }
 
-func (s *PaymentService) Pay(ctx context.Context, userID uuid.UUID, amount int64, idempotencyKey string) (*PayResult, error) {
+func (s *PaymentService) Pay(
+	ctx context.Context,
+	userID uuid.UUID,
+	amount int64,
+	idempotencyKey string,
+	strategy string,
+) (*PayResult, error) {
+	if strategy == "" {
+		strategy = string(router.StrategySmart)
+	}
+
 	payment, created, err := s.repo.CreatePayment(ctx, userID, amount, orchestrator.StatusPending, idempotencyKey)
 	if err != nil {
 		s.log.Error("failed to create payment", logger.Err(err))
@@ -90,6 +101,7 @@ func (s *PaymentService) Pay(ctx context.Context, userID uuid.UUID, amount int64
 		PaymentID: payment.ID,
 		UserID:    userID,
 		Amount:    amount,
+		Strategy:  strategy,
 		CreatedAt: time.Now(),
 	}
 

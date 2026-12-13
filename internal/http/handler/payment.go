@@ -17,6 +17,7 @@ type PaymentRequest struct {
 	UserId         uuid.UUID `json:"userId" binding:"required" example:"123e4567-e89b-12d3-a456-426614174000"`
 	Amount         int64     `json:"amount" binding:"required,gt=0" example:"1000"`
 	IdempotencyKey string    `json:"idempotencyKey,omitempty" binding:"omitempty,max=255" example:"pay-req-001"`
+	Strategy       string    `json:"strategy,omitempty" binding:"omitempty,oneof=smart cheap" example:"smart"`
 }
 
 type PaymentResponse struct {
@@ -34,7 +35,7 @@ type PaymentDetailsResponse struct {
 
 // Pay godoc
 // @Summary      Совершить платёж
-// @Description  Регистрирует платёж и отправляет его на обработку (поддерживает Idempotency-Key)
+// @Description  Регистрирует платёж и отправляет его на обработку (поддерживает Idempotency-Key и выбор стратегии)
 // @Tags         Payment
 // @Accept       json
 // @Produce      json
@@ -67,7 +68,7 @@ func (h *ApiHandler) Pay(c *gin.Context) {
 		idempotencyKey = bodyKey
 	}
 
-	result, err := h.payment.Pay(c.Request.Context(), req.UserId, req.Amount, idempotencyKey)
+	result, err := h.payment.Pay(c.Request.Context(), req.UserId, req.Amount, idempotencyKey, req.Strategy)
 	if err != nil {
 		if errors.Is(err, service.ErrIdempotencyConflict) {
 			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})

@@ -97,6 +97,7 @@ func main() {
 
 	apiHandler := handler.NewApiHandler(log, paymentService)
 	channelHandler := handler.NewChannelHandler(log, channelService)
+	routingHandler := handler.NewRoutingHandler(log, channelService)
 
 	r := gin.Default()
 	r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
@@ -109,6 +110,8 @@ func main() {
 	r.GET("/channels/:id", channelHandler.GetChannel)
 	r.POST("/channels", channelHandler.CreateChannel)
 	r.PUT("/channels/:id", channelHandler.UpdateChannel)
+
+	r.POST("/routing/compare", routingHandler.CompareStrategies)
 
 	srv := &http.Server{
 		Addr:    fmt.Sprintf(":%s", cfg.Port),

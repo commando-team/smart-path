@@ -11,7 +11,7 @@ import (
 )
 
 type PaymentService interface {
-	Pay(ctx context.Context, userID uuid.UUID, amount int64, idempotencyKey string) (*service.PayResult, error)
+	Pay(ctx context.Context, userID uuid.UUID, amount int64, idempotencyKey string, strategy string) (*service.PayResult, error)
 	GetPayment(ctx context.Context, paymentID uuid.UUID) (*db.Payment, error)
 	GetPaymentAttempts(ctx context.Context, paymentID uuid.UUID) ([]domain.PaymentAttempt, error)
 }

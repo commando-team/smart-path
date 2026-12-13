@@ -38,6 +38,10 @@ definitions:
     type: object
   domain.Channel:
     properties:
+      availableFrom:
+        type: string
+      availableTo:
+        type: string
       circuitState:
         type: string
       consecutiveFailures:
@@ -90,8 +94,25 @@ definitions:
       strategy:
         type: string
     type: object
+  handler.CompareStrategiesRequest:
+    properties:
+      amount:
+        example: 1000
+        type: integer
+      eventsCount:
+        example: 100
+        maximum: 10000
+        type: integer
+      seed:
+        example: 42
+        type: integer
+    type: object
   handler.CreateChannelRequest:
     properties:
+      availableFrom:
+        type: string
+      availableTo:
+        type: string
       feePercent:
         minimum: 0
         type: integer
@@ -132,6 +153,12 @@ definitions:
         example: pay-req-001
         maxLength: 255
         type: string
+      strategy:
+        enum:
+        - smart
+        - cheap
+        example: smart
+        type: string
       userId:
         example: 123e4567-e89b-12d3-a456-426614174000
         type: string
@@ -148,6 +175,10 @@ definitions:
     type: object
   handler.UpdateChannelRequest:
     properties:
+      availableFrom:
+        type: string
+      availableTo:
+        type: string
       feePercent:
         minimum: 0
         type: integer
@@ -165,6 +196,48 @@ definitions:
     required:
     - isActive
     - name
+    type: object
+  router.ComparisonReport:
+    properties:
+      amount:
+        type: integer
+      cheap:
+        $ref: '#/definitions/router.StrategyMetrics'
+      eventsCount:
+        type: integer
+      seed:
+        type: integer
+      smart:
+        $ref: '#/definitions/router.StrategyMetrics'
+    type: object
+  router.RoutingStrategy:
+    enum:
+    - smart
+    - cheap
+    type: string
+    x-enum-varnames:
+    - StrategySmart
+    - StrategyCheap
+  router.StrategyMetrics:
+    properties:
+      avgFeePercent:
+        type: number
+      avgLatencyMs:
+        type: number
+      failureCount:
+        type: integer
+      retriesCount:
+        type: integer
+      strategy:
+        $ref: '#/definitions/router.RoutingStrategy'
+      successCount:
+        type: integer
+      successRatePercent:
+        type: number
+      totalAttempts:
+        type: integer
+      totalFeeAmount:
+        type: integer
     type: object
 info:
   contact: {}
@@ -255,7 +328,7 @@ paths:
       consumes:
       - application/json
       description: Регистрирует платёж и отправляет его на обработку (поддерживает
-        Idempotency-Key)
+        Idempotency-Key и выбор стратегии)
       parameters:
       - description: Ключ идемпотентности запроса
         in: header
@@ -321,4 +394,27 @@ paths:
       summary: История попыток и решений маршрутизации платежа
       tags:
       - Payment
+  /routing/compare:
+    post:
+      consumes:
+      - application/json
+      description: Прогоняет одинаковый поток событий через стратегии cheap и smart
+        на текущих каналах
+      parameters:
+      - description: Параметры сравнения
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.CompareStrategiesRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/router.ComparisonReport'
+      summary: Сравнение стратегий маршрутизации
+      tags:
+      - Routing
 swagger: "2.0"

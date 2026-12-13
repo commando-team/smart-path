@@ -11,6 +11,7 @@ import (
 	"github.com/commando-team/smart-path/internal/db"
 	"github.com/commando-team/smart-path/internal/logger"
 	"github.com/commando-team/smart-path/internal/orchestrator"
+	"github.com/commando-team/smart-path/internal/router"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/segmentio/kafka-go"
@@ -118,7 +119,7 @@ func (c *Consumer) process(ctx context.Context, msg kafka.Message) error {
 		return fmt.Errorf("failed to claim payment: %w", err)
 	}
 
-	if err := c.orchestrator.ProcessPayment(ctx, &payment); err != nil {
+	if err := c.orchestrator.ProcessPaymentWithStrategy(ctx, &payment, router.RoutingStrategy(task.Strategy)); err != nil {
 		return fmt.Errorf("orchestrator processing error: %w", err)
 	}
 

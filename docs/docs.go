@@ -140,7 +140,7 @@ const docTemplate = `{
         },
         "/payment": {
             "post": {
-                "description": "Регистрирует платёж и отправляет его на обработку (поддерживает Idempotency-Key)",
+                "description": "Регистрирует платёж и отправляет его на обработку (поддерживает Idempotency-Key и выбор стратегии)",
                 "consumes": [
                     "application/json"
                 ],
@@ -243,6 +243,40 @@ const docTemplate = `{
                     }
                 }
             }
+        },
+        "/routing/compare": {
+            "post": {
+                "description": "Прогоняет одинаковый поток событий через стратегии cheap и smart на текущих каналах",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Routing"
+                ],
+                "summary": "Сравнение стратегий маршрутизации",
+                "parameters": [
+                    {
+                        "description": "Параметры сравнения",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.CompareStrategiesRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/router.ComparisonReport"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
@@ -300,6 +334,12 @@ const docTemplate = `{
         "domain.Channel": {
             "type": "object",
             "properties": {
+                "availableFrom": {
+                    "type": "string"
+                },
+                "availableTo": {
+                    "type": "string"
+                },
                 "circuitState": {
                     "type": "string"
                 },
@@ -379,6 +419,24 @@ const docTemplate = `{
                 }
             }
         },
+        "handler.CompareStrategiesRequest": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "integer",
+                    "example": 1000
+                },
+                "eventsCount": {
+                    "type": "integer",
+                    "maximum": 10000,
+                    "example": 100
+                },
+                "seed": {
+                    "type": "integer",
+                    "example": 42
+                }
+            }
+        },
         "handler.CreateChannelRequest": {
             "type": "object",
             "required": [
@@ -386,6 +444,12 @@ const docTemplate = `{
                 "name"
             ],
             "properties": {
+                "availableFrom": {
+                    "type": "string"
+                },
+                "availableTo": {
+                    "type": "string"
+                },
                 "feePercent": {
                     "type": "integer",
                     "minimum": 0
@@ -443,6 +507,14 @@ const docTemplate = `{
                     "maxLength": 255,
                     "example": "pay-req-001"
                 },
+                "strategy": {
+                    "type": "string",
+                    "enum": [
+                        "smart",
+                        "cheap"
+                    ],
+                    "example": "smart"
+                },
                 "userId": {
                     "type": "string",
                     "example": "123e4567-e89b-12d3-a456-426614174000"
@@ -467,6 +539,12 @@ const docTemplate = `{
                 "name"
             ],
             "properties": {
+                "availableFrom": {
+                    "type": "string"
+                },
+                "availableTo": {
+                    "type": "string"
+                },
                 "feePercent": {
                     "type": "integer",
                     "minimum": 0
@@ -485,6 +563,69 @@ const docTemplate = `{
                     "type": "integer",
                     "maximum": 100,
                     "minimum": 0
+                }
+            }
+        },
+        "router.ComparisonReport": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "integer"
+                },
+                "cheap": {
+                    "$ref": "#/definitions/router.StrategyMetrics"
+                },
+                "eventsCount": {
+                    "type": "integer"
+                },
+                "seed": {
+                    "type": "integer"
+                },
+                "smart": {
+                    "$ref": "#/definitions/router.StrategyMetrics"
+                }
+            }
+        },
+        "router.RoutingStrategy": {
+            "type": "string",
+            "enum": [
+                "smart",
+                "cheap"
+            ],
+            "x-enum-varnames": [
+                "StrategySmart",
+                "StrategyCheap"
+            ]
+        },
+        "router.StrategyMetrics": {
+            "type": "object",
+            "properties": {
+                "avgFeePercent": {
+                    "type": "number"
+                },
+                "avgLatencyMs": {
+                    "type": "number"
+                },
+                "failureCount": {
+                    "type": "integer"
+                },
+                "retriesCount": {
+                    "type": "integer"
+                },
+                "strategy": {
+                    "$ref": "#/definitions/router.RoutingStrategy"
+                },
+                "successCount": {
+                    "type": "integer"
+                },
+                "successRatePercent": {
+                    "type": "number"
+                },
+                "totalAttempts": {
+                    "type": "integer"
+                },
+                "totalFeeAmount": {
+                    "type": "integer"
                 }
             }
         }
