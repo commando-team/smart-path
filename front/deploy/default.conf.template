@@ -1,0 +1,34 @@
+server {
+    listen 80;
+    server_name _;
+
+    auth_basic           "smart-path";
+    auth_basic_user_file /etc/nginx/.htpasswd;
+
+    root /usr/share/nginx/html;
+
+    # Для проверок балансировщика/мониторинга — без пароля.
+    location = /healthz {
+        auth_basic off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    # API smart-path: /api/payments -> http://smart-path:8080/payments
+    location /api/ {
+        proxy_pass         http://${API_UPSTREAM}/;
+        proxy_set_header   Host $host;
+        proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header   Authorization "";
+        proxy_read_timeout 60s;
+    }
+
+    location /assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+    }
+
+    location / {
+        try_files $uri /index.html;
+        add_header Cache-Control "no-cache";
+    }
+}
