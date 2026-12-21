@@ -1,4 +1,3 @@
-# Сборка статики
 FROM node:22-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -6,7 +5,7 @@ RUN npm ci
 COPY . .
 RUN npm run build
 
-# nginx: отдаёт панель, проксирует /api/* в Go-сервис и закрывает всё общим паролем
+# nginx
 FROM nginx:1.29-alpine
 ENV API_UPSTREAM=smart-path:8080 \
     PANEL_USER=team \

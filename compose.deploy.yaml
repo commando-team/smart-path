@@ -1,0 +1,32 @@
+services:
+  web:
+    build: ./front
+    container_name: smart-path-front
+    ports:
+      - "${WEB_PORT:-80}:80"
+    environment:
+      PANEL_USER: "${PANEL_USER:-team}"
+      PANEL_PASSWORD: "${PANEL_PASSWORD:?задайте PANEL_PASSWORD в .env}"
+      API_UPSTREAM: smart-path:8080
+    depends_on:
+      - smart-path
+    networks:
+      - internal
+    restart: unless-stopped
+
+  smart-path:
+    environment:
+      ENV: release
+    ports: !reset []
+    restart: unless-stopped
+
+  db:
+    ports: !reset []
+    restart: unless-stopped
+
+  kafka:
+    ports: !reset []
+    restart: unless-stopped
+
+  kafka-ui:
+    profiles: ["debug"]
